@@ -1,0 +1,45 @@
+# Warehouse: ClickHouse 26.8 LTS. Part of the root platform (profile "core"). Alone:
+#   docker compose --env-file .env -f clickhouse/docker-compose.yaml --profile core up -d
+# initdb/ runs once, on the first start with an empty volume:
+#   01 databases · 02 bronze (generated) · 03 silver (generated) · 04 web events · 05 freshness
+#   06 partner files, data quality, stream outputs, ML · 09 users
+name: ecom-clickhouse
+
+services:
+  clickhouse:
+    profiles: ["core"]
+    image: clickhouse/clickhouse-server:26.8.36.3
+    hostname: clickhouse
+    environment:
+      CLICKHOUSE_USER: admin
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_ADMIN_PASSWORD:?set CLICKHOUSE_ADMIN_PASSWORD in .env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      CLICKHOUSE_INGEST_PASSWORD: ${CLICKHOUSE_INGEST_PASSWORD:?set CLICKHOUSE_INGEST_PASSWORD in .env}
+      CLICKHOUSE_AIRFLOW_PASSWORD: ${CLICKHOUSE_AIRFLOW_PASSWORD:?set CLICKHOUSE_AIRFLOW_PASSWORD in .env}
+      CLICKHOUSE_TRANSFORM_PASSWORD: ${CLICKHOUSE_TRANSFORM_PASSWORD:?set CLICKHOUSE_TRANSFORM_PASSWORD in .env}
+      CLICKHOUSE_BI_PASSWORD: ${CLICKHOUSE_BI_PASSWORD:?set CLICKHOUSE_BI_PASSWORD in .env}
+    ports:
+      - "8123:8123"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./config/low-memory.xml:/etc/clickhouse-server/config.d/low-memory.xml:ro
+      - ./config/prometheus.xml:/etc/clickhouse-server/config.d/prometheus.xml:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse client --user admin --password \"$${CLICKHOUSE_PASSWORD}\" -q 'SELECT 1' >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+networks:
+  default:
+    name: ecom-net
+
+volumes:
+  clickhouse-data:
+    name: ecom-clickhouse-data

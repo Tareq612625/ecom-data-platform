@@ -1,0 +1,123 @@
+# Apache Airflow chart 1.22.0 (Airflow 3.2.2), release "airflow" in namespace ecom.
+# Install: see k8s/README.md. For production raise the replicas and resources below.
+#
+# The image (k8s/airflow.Dockerfile) carries the DAGs, plugins, data-quality rules,
+# dbt project and connector configs. Platform settings come from the ConfigMap airflow-ecom-env
+# (k8s/01-config.yaml), secrets from ecom-secrets; no passwords are in this file.
+
+images:
+  airflow:
+    repository: ecom-airflow
+    tag: "1.0"
+    pullPolicy: IfNotPresent
+
+executor: CeleryExecutor
+
+# Metadata database: Postgres from k8s/10-postgres.yaml (a managed Postgres in production).
+# The three secrets below are made from .env (k8s/README.md).
+postgresql:
+  enabled: false
+data:
+  metadataSecretName: airflow-metadata
+fernetKeySecretName: airflow-fernet-key
+jwtSecretName: airflow-jwt-secret
+
+createUserJob:
+  defaultUser:
+    username: admin
+    # password: passed at install with --set-string (k8s/README.md)
+
+# Pools are created with the schema, so they exist before the first DAG run.
+migrateDatabaseJob:
+  args:
+    - bash
+    - -c
+    - airflow db migrate && exec airflow pools import /opt/airflow/config/pools.json
+
+config:
+  core:
+    default_timezone: Asia/Dhaka
+    dags_are_paused_at_creation: "True"
+    parallelism: 16
+  celery:
+    worker_concurrency: 8
+
+# --- platform settings and secrets -------------------------------------------------------------
+# Containers started by DAGs run as pods (ECOM_TASK_RUNTIME=kubernetes); the workers' service
+# account may create pods (the chart's pod-launcher role, allowPodLaunching).
+extraEnvFrom: |
+  - configMapRef:
+      name: airflow-ecom-env
+
+secret:
+  - {envName: MSSQL_SA_PASSWORD, secretName: ecom-secrets, secretKey: MSSQL_SA_PASSWORD}
+  - {envName: OLTP_STOREFRONT_PASSWORD, secretName: ecom-secrets, secretKey: OLTP_STOREFRONT_PASSWORD}
+  - {envName: OLTP_DEBEZIUM_PASSWORD, secretName: ecom-secrets, secretKey: OLTP_DEBEZIUM_PASSWORD}
+  - {envName: OLTP_ETL_READ_PASSWORD, secretName: ecom-secrets, secretKey: OLTP_ETL_READ_PASSWORD}
+  - {envName: OLTP_REVERSE_ETL_PASSWORD, secretName: ecom-secrets, secretKey: OLTP_REVERSE_ETL_PASSWORD}
+  - {envName: PII_HASH_SALT, secretName: ecom-secrets, secretKey: PII_HASH_SALT}
+  - {envName: CLICKHOUSE_AIRFLOW_PASSWORD, secretName: ecom-secrets, secretKey: CLICKHOUSE_AIRFLOW_PASSWORD}
+  - {envName: CLICKHOUSE_TRANSFORM_PASSWORD, secretName: ecom-secrets, secretKey: CLICKHOUSE_TRANSFORM_PASSWORD}
+  - {envName: TELEGRAM_BOT_TOKEN, secretName: ecom-secrets, secretKey: TELEGRAM_BOT_TOKEN}
+  - {envName: TELEGRAM_CHAT_ID, secretName: ecom-secrets, secretKey: TELEGRAM_CHAT_ID}
+
+# Connections as in docker compose. The chart lists `secret` before extraEnv, so Kubernetes can
+# expand $(NAME) from the secrets above; the passwords never appear in this file.
+extraEnv: |
+  - name: AIRFLOW_CONN_OLTP_READ
+    value: '{"conn_type": "mssql", "host": "sqlserver", "port": 1433, "login": "etl_read", "password": "$(OLTP_ETL_READ_PASSWORD)", "schema": "ecom_oltp"}'
+  - name: AIRFLOW_CONN_OLTP_REVERSE_ETL
+    value: '{"conn_type": "mssql", "host": "sqlserver", "port": 1433, "login": "reverse_etl", "password": "$(OLTP_REVERSE_ETL_PASSWORD)", "schema": "ecom_oltp"}'
+  - name: AIRFLOW_CONN_KAFKA_DEFAULT
+    value: '{"conn_type": "kafka", "extra": {"bootstrap.servers": "kafka:9092", "group.id": "airflow", "socket.timeout.ms": 10000}}'
+  - name: AIRFLOW_CONN_KAFKA_CONNECT
+    value: '{"conn_type": "http", "host": "connect", "port": 8083, "schema": "http"}'
+  - name: AIRFLOW_CONN_CLICKHOUSE_DEFAULT
+    value: '{"conn_type": "generic", "host": "clickhouse", "port": 8123, "login": "airflow", "password": "$(CLICKHOUSE_AIRFLOW_PASSWORD)"}'
+
+# --- components --------------------------------------------------------------------------------
+apiServer:
+  resources:
+    requests: {cpu: 200m, memory: 512Mi}
+    limits: {memory: 1536Mi}
+
+scheduler:
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1536Mi}
+
+dagProcessor:
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}  # Cosmos runs `dbt ls` while parsing dbt_build_core
+    limits: {memory: 2Gi}
+
+triggerer:
+  persistence:
+    size: 5Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+workers:
+  replicas: 1
+  persistence:
+    size: 10Gi  # task logs
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 3Gi}
+  # partner report files from the simulator, Parquet lake (docker compose: ./data)
+  extraVolumes:
+    - name: ecom-data
+      persistentVolumeClaim:
+        claimName: ecom-data
+  extraVolumeMounts:
+    - name: ecom-data
+      mountPath: /opt/airflow/data
+
+redis:
+  persistence:
+    size: 1Gi
+
+# StatsD exporter on (chart default): scraped by the ServiceMonitor in k8s/80-monitoring.yaml
+statsd:
+  enabled: true

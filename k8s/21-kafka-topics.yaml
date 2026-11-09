@@ -1,0 +1,152 @@
+# Kafka topics, created by Strimzi's Topic Operator. Same list as kafka/scripts/create-topics.sh
+# (tests/test_k8s.py checks they match). Debezium creates the cdc.* topics itself.
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: events.web.v1
+  namespace: ecom
+  labels:
+    strimzi.io/cluster: ecom
+spec:
+  topicName: events.web.v1
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 259200000
+    cleanup.policy: delete
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: control.simulator.v1
+  namespace: ecom
+  labels:
+    strimzi.io/cluster: ecom
+spec:
+  topicName: control.simulator.v1
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 604800000
+    cleanup.policy: delete
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: enriched.order-risk.v1
+  namespace: ecom
+  labels:
+    strimzi.io/cluster: ecom
+spec:
+  topicName: enriched.order_risk.v1
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 604800000
+    cleanup.policy: delete
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: enriched.review-sentiment.v1
+  namespace: ecom
+  labels:
+    strimzi.io/cluster: ecom
+spec:
+  topicName: enriched.review_sentiment.v1
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 604800000
+    cleanup.policy: delete
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: enriched.trending-products.v1
+  namespace: ecom
+  labels:
+    strimzi.io/cluster: ecom
+spec:
+  topicName: enriched.trending_products.v1
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 259200000
+    cleanup.policy: delete
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: dq.violations.v1
+  namespace: ecom
+  labels:
+    strimzi.io/cluster: ecom
+spec:
+  topicName: dq.violations.v1
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+    cleanup.policy: delete
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: alerts.v1
+  namespace: ecom
+  labels:
+    strimzi.io/cluster: ecom
+spec:
+  topicName: alerts.v1
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 1209600000
+    cleanup.policy: delete
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: ml.model-updates.v1
+  namespace: ecom
+  labels:
+    strimzi.io/cluster: ecom
+spec:
+  topicName: ml.model_updates.v1
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: -1
+    cleanup.policy: compact
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: dlq.clickhouse-sink
+  namespace: ecom
+  labels:
+    strimzi.io/cluster: ecom
+spec:
+  topicName: dlq.clickhouse-sink
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 1209600000
+    cleanup.policy: delete
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: dlq.stream-apps
+  namespace: ecom
+  labels:
+    strimzi.io/cluster: ecom
+spec:
+  topicName: dlq.stream-apps
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 1209600000
+    cleanup.policy: delete

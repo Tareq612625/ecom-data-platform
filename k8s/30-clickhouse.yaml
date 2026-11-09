@@ -1,0 +1,113 @@
+# ClickHouse 26.8 LTS warehouse, single node (the generated DDL uses non-replicated engines).
+# The init scripts run once, on the first start with an empty volume, exactly as in docker compose:
+# databases, bronze/silver (generated), web events, data quality, users.
+apiVersion: v1
+kind: Service
+metadata:
+  name: clickhouse
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: clickhouse
+spec:
+  selector:
+    app.kubernetes.io/name: clickhouse
+  ports:
+    - name: http
+      port: 8123
+      targetPort: http
+    - name: native
+      port: 9000
+      targetPort: native
+    - name: metrics
+      port: 9363
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: clickhouse
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: clickhouse
+spec:
+  serviceName: clickhouse
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clickhouse
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 101  # clickhouse user in the image
+      containers:
+        - name: clickhouse
+          image: clickhouse/clickhouse-server:26.8.36.3
+          env:
+            - {name: CLICKHOUSE_USER, value: admin}
+            - {name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT, value: "1"}
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_ADMIN_PASSWORD}
+            # read by initdb/09_users.sh
+            - name: CLICKHOUSE_INGEST_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_INGEST_PASSWORD}
+            - name: CLICKHOUSE_AIRFLOW_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_AIRFLOW_PASSWORD}
+            - name: CLICKHOUSE_TRANSFORM_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_TRANSFORM_PASSWORD}
+            - name: CLICKHOUSE_BI_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_BI_PASSWORD}
+          ports:
+            - {name: http, containerPort: 8123}
+            - {name: native, containerPort: 9000}
+            - {name: metrics, containerPort: 9363}
+          startupProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 10
+            failureThreshold: 60  # first start runs the init scripts
+          readinessProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 20
+            failureThreshold: 5
+          resources:
+            requests: {cpu: 250m, memory: 768Mi}
+            limits: {memory: 2Gi}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/clickhouse
+            - name: initdb
+              mountPath: /docker-entrypoint-initdb.d
+            # single files: the image's own config.d (listen_host etc.) must stay
+            - name: config
+              mountPath: /etc/clickhouse-server/config.d/low-memory.xml
+              subPath: low-memory.xml
+            - name: config
+              mountPath: /etc/clickhouse-server/config.d/prometheus.xml
+              subPath: prometheus.xml
+      volumes:
+        - name: initdb
+          configMap:
+            name: clickhouse-initdb
+            defaultMode: 0755
+        - name: config
+          configMap:
+            name: clickhouse-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 20Gi

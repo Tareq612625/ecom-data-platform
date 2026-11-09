@@ -1,0 +1,7 @@
+# Cross-stack wiring, used only by the root docker-compose.yaml (merged on top of this folder's file).
+services:
+  connect-init:
+    depends_on:
+      clickhouse:  # sinks need the bronze tables
+        condition: service_healthy
+        required: false

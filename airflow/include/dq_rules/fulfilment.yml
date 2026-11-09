@@ -1,0 +1,42 @@
+# Stock, couriers, reviews.
+
+- id: DQ-005
+  name: cod_not_remitted
+  severity: P1
+  owner: finance
+  layer: recon
+  implemented_by: recon_cod_remittance_daily
+  description: COD cash collected on delivery but not remitted by the courier within 7 days, or short-paid.
+
+- id: DQ-013
+  name: stock_does_not_add_up
+  severity: P2
+  owner: supply-chain
+  layer: warehouse
+  description: On-hand stock differs from the sum of stock movements (shrinkage, bug or missed movement).
+  sql: |
+    SELECT concat(toString(i.sku_id), '@', toString(i.warehouse_id)) AS ref,
+           CAST(NULL AS Nullable(Int64)) AS order_id, 0.0 AS amount,
+           concat('on_hand ', toString(i.on_hand), ' vs movements ', toString(m.moved)) AS detail
+    FROM silver.inventory AS i FINAL
+    INNER JOIN (
+        SELECT sku_id, warehouse_id, sum(qty_delta) AS moved
+        FROM silver.inventory_movements FINAL
+        WHERE _is_deleted = 0
+        GROUP BY sku_id, warehouse_id
+    ) AS m ON m.sku_id = i.sku_id AND m.warehouse_id = i.warehouse_id
+    WHERE i._is_deleted = 0 AND i.on_hand != m.moved AND i.updated_at < now() - INTERVAL 10 MINUTE
+
+- id: DQ-015
+  name: review_without_delivery
+  severity: P3
+  owner: trust-and-safety
+  layer: warehouse
+  description: Review on an order line that was never delivered (likely fake).
+  sql: |
+    SELECT toString(r.review_id) AS ref, i.order_id AS order_id, 0.0 AS amount,
+           concat('review on an order that is ', o.status) AS detail
+    FROM silver.reviews AS r FINAL
+    INNER JOIN silver.order_items AS i FINAL ON i.order_item_id = r.order_item_id
+    INNER JOIN silver.orders AS o FINAL ON o.order_id = i.order_id
+    WHERE r._is_deleted = 0 AND o.status NOT IN ('delivered', 'return_requested', 'returned', 'refunded')

@@ -1,0 +1,10 @@
+# Cross-stack wiring, used only by the root docker-compose.yaml (merged on top of this folder's file).
+services:
+  simulator:
+    depends_on:
+      kafka-init:  # click events and control messages need their topics
+        condition: service_completed_successfully
+        required: false
+      schema-registry:
+        condition: service_healthy
+        required: false

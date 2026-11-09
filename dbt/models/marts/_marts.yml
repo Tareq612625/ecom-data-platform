@@ -1,0 +1,94 @@
+version: 2
+
+models:
+  - name: dim_date
+    columns:
+      - name: date_key
+        data_tests: [unique, not_null]
+
+  - name: dim_customer
+    description: SCD2 customer dimension (one row per version).
+    columns:
+      - name: customer_sk
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_tests: [not_null]
+      - name: segment
+        data_tests:
+          - accepted_values:
+              arguments: {values: ["new", "regular", "vip"]}
+
+  - name: dim_product
+    columns:
+      - name: sku_id
+        data_tests: [unique, not_null]
+      - name: list_price
+        data_tests: [not_null]
+
+  - name: dim_seller
+    columns:
+      - name: seller_id
+        data_tests: [unique, not_null]
+
+  - name: dim_courier
+    columns:
+      - name: courier_id
+        data_tests: [unique, not_null]
+
+  - name: fact_order_line
+    description: One row per order line, with customer and division as they were at order time.
+    columns:
+      - name: order_item_id
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_tests: [not_null]
+      - name: product_key
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_product'), field: sku_id}
+      - name: date_key
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_key}
+      - name: order_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["placed", "payment_pending", "paid", "confirmed", "packed", "shipped", "out_for_delivery",
+                         "delivered", "delivery_failed", "rto", "return_requested", "returned", "refunded", "cancelled"]
+      - name: dq_status
+        data_tests:
+          - accepted_values:
+              arguments: {values: ["ok", "flagged", "quarantined"]}
+
+  - name: fact_payment
+    columns:
+      - name: payment_id
+        data_tests: [unique, not_null]
+      - name: amount
+        data_tests: [not_null]
+
+  - name: fact_shipment
+    columns:
+      - name: shipment_id
+        data_tests: [unique, not_null]
+      - name: tracking_no
+        data_tests: [unique]
+
+  - name: fact_review
+    columns:
+      - name: review_id
+        data_tests: [unique, not_null]
+      - name: order_item_id
+        data_tests: [unique]
+
+  - name: customer_rfm
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+
+  - name: finance_daily
+    description: Finance numbers per day and payment method; published via write-audit-publish.
+    columns:
+      - name: net_sales
+        data_tests: [not_null]

@@ -1,0 +1,128 @@
+# Scrape targets for kube-prometheus-stack (Prometheus Operator CRDs). Each sets the `job` label
+# the alert rules at the end of this file expect (same rules as docker compose).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: stream-apps
+  namespace: ecom
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: stream-app
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 15s
+      relabelings:
+        - targetLabel: job
+          replacement: stream-apps
+        - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          targetLabel: instance
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: clickhouse
+  namespace: ecom
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      relabelings:
+        - targetLabel: job
+          replacement: clickhouse
+---
+# Airflow metrics through the chart's StatsD exporter (release "airflow")
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: airflow
+  namespace: ecom
+spec:
+  selector:
+    matchLabels:
+      tier: airflow
+      component: statsd
+      release: airflow
+  endpoints:
+    - port: statsd-scrape
+      interval: 30s
+      relabelings:
+        - targetLabel: job
+          replacement: airflow
+---
+# Consumer lag from Strimzi's Kafka Exporter (the only Kafka pod with a tcp-prometheus port here)
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: kafka-exporter
+  namespace: ecom
+spec:
+  selector:
+    matchLabels:
+      strimzi.io/cluster: ecom
+      strimzi.io/kind: Kafka
+  podMetricsEndpoints:
+    - port: tcp-prometheus
+      path: /metrics
+      interval: 30s
+      relabelings:
+        - targetLabel: job
+          replacement: kafka
+---
+# Alert rules: the same as monitoring/prometheus/alerts.yml (tests/test_k8s.py checks they match)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ecom-pipeline
+  namespace: ecom
+  labels:
+    app.kubernetes.io/component: monitoring
+spec:
+  groups:
+  - name: pipeline
+    rules:
+    - alert: ConsumerLagHigh
+      expr: sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"connect-.*|stream-apps\\..*"}) > 5000
+      for: 5m
+      labels:
+        severity: P2
+      annotations:
+        summary: '{{ $labels.consumergroup }} is {{ $value }} messages behind'
+    - alert: StreamAppDown
+      expr: up{job="stream-apps"} == 0
+      for: 2m
+      labels:
+        severity: P1
+      annotations:
+        summary: stream app {{ $labels.instance }} is down
+    - alert: StreamAppSkippingRecords
+      expr: increase(stream_app_processing_errors_total[10m]) > 0
+      labels:
+        severity: P2
+      annotations:
+        summary: '{{ $labels.app }} skipped {{ $value }} records in 10 minutes'
+    - alert: ClickHouseDown
+      expr: up{job="clickhouse"} == 0
+      for: 2m
+      labels:
+        severity: P1
+      annotations:
+        summary: ClickHouse is not answering
+    - alert: ClickHouseTooManyParts
+      expr: ClickHouseAsyncMetrics_MaxPartCountForPartition > 300
+      for: 10m
+      labels:
+        severity: P2
+      annotations:
+        summary: a partition has {{ $value }} parts; inserts are batched too small
+    - alert: AirflowSchedulerStopped
+      expr: rate(airflow_scheduler_heartbeat[5m]) == 0
+      for: 5m
+      labels:
+        severity: P1
+      annotations:
+        summary: the Airflow scheduler has stopped heart-beating

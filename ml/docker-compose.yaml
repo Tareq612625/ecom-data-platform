@@ -1,0 +1,48 @@
+# ML: MLflow tracking + model registry (profile "ml"). The training image `ecom-ml:1.0` is built
+# here and started by Airflow (DockerOperator), so it has no long-running service.
+#   docker compose --env-file .env -f ml/docker-compose.yaml --profile ml up -d --build
+name: ecom-ml
+
+services:
+  mlflow:
+    profiles: ["ml"]
+    build: ./mlflow
+    image: ecom-mlflow:3.17.2
+    hostname: mlflow
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --port=5000
+      - --backend-store-uri=sqlite:////mlflow/mlflow.db
+      - --artifacts-destination=/mlflow/artifacts
+      - --serve-artifacts
+      - --allowed-hosts=mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1:5000
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow-data:/mlflow
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:5000/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  # build-only: Airflow runs this image per training job
+  ml-image:
+    profiles: ["ml"]
+    build: .
+    image: ecom-ml:1.0
+    command: ["--help"]
+    restart: "no"
+
+networks:
+  default:
+    name: ecom-net
+
+volumes:
+  mlflow-data:
+    name: ecom-mlflow-data

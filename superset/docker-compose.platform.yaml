@@ -1,0 +1,8 @@
+# Cross-stack wiring, used only by the root docker-compose.yaml (merged on top of this folder's file).
+services:
+  superset-provision:
+    depends_on:
+      # the dashboards read the warehouse
+      clickhouse:
+        condition: service_healthy
+        required: false

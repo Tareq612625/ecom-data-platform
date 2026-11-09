@@ -1,0 +1,75 @@
+{
+  "uid": "ecom-pipeline",
+  "title": "Pipeline overview",
+  "tags": ["ecom", "pipeline"],
+  "timezone": "Asia/Dhaka",
+  "refresh": "30s",
+  "time": {"from": "now-6h", "to": "now"},
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "CDC freshness: seconds behind the store (SLO p95 < 10 s)",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 9},
+      "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+      "targets": [{
+        "refId": "A", "editorType": "sql", "format": 1, "queryType": "table",
+        "rawSql": "SELECT source_table, seconds_behind_source, change_rows, last_ingested FROM dq.cdc_freshness ORDER BY seconds_behind_source DESC"
+      }],
+      "fieldConfig": {"defaults": {}, "overrides": [{
+        "matcher": {"id": "byName", "options": "seconds_behind_source"},
+        "properties": [{"id": "thresholds", "value": {"mode": "absolute", "steps": [
+          {"color": "green", "value": null}, {"color": "orange", "value": 10}, {"color": "red", "value": 60}]}},
+          {"id": "custom.cellOptions", "value": {"type": "color-background"}}]
+      }]}
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Open data-quality exceptions (money at risk, BDT)",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 9},
+      "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+      "targets": [{
+        "refId": "A", "editorType": "sql", "format": 1, "queryType": "table",
+        "rawSql": "SELECT severity, count() AS open, sum(money_at_risk) AS bdt_at_risk FROM dq.exceptions FINAL WHERE status IN ('open','investigating','awaiting_approval') GROUP BY severity ORDER BY severity"
+      }],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": true}, "textMode": "value_and_name"}
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Consumer lag by group (messages)",
+      "gridPos": {"x": 0, "y": 9, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "sum by (consumergroup) (kafka_consumergroup_lag)", "legendFormat": "{{consumergroup}}"}]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Rows inserted into ClickHouse per second",
+      "gridPos": {"x": 12, "y": 9, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "rate(ClickHouseProfileEvents_InsertedRows[1m])", "legendFormat": "rows/s"}]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Stream apps: records emitted and skipped per minute",
+      "gridPos": {"x": 0, "y": 17, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "sum by (app) (rate(stream_app_emitted_total[5m])) * 60", "legendFormat": "{{app}} emitted"},
+        {"refId": "B", "expr": "sum by (app) (rate(stream_app_processing_errors_total[5m])) * 60", "legendFormat": "{{app}} skipped"}
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Airflow task failures per hour",
+      "gridPos": {"x": 12, "y": 17, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "sum(increase(airflow_ti_failures[1h]))", "legendFormat": "failed tasks"}]
+    }
+  ]
+}

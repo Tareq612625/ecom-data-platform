@@ -1,0 +1,13 @@
+# Shared files (docker compose: ./data): the simulator writes partner reports to landing/,
+# Airflow reads them and writes the Parquet lake. On one node ReadWriteOnce is enough;
+# several nodes need a ReadWriteMany storage class (or point LAKE_ROOT at S3).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ecom-data
+  namespace: ecom
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi

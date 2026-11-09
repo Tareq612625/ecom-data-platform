@@ -1,0 +1,7 @@
+{
+  "oltp_read": {"slots": 4, "description": "Reads from the store database (SQL Server): protects the OLTP", "include_deferred": false},
+  "oltp_write": {"slots": 2, "description": "Reverse ETL writes into SQL Server ops schema", "include_deferred": false},
+  "clickhouse_heavy": {"slots": 3, "description": "dbt builds, data-quality scans, maintenance on ClickHouse", "include_deferred": false},
+  "ml_training": {"slots": 1, "description": "Model training containers (memory heavy)", "include_deferred": false},
+  "external_api": {"slots": 2, "description": "Calls to outside APIs (LLM, notifications)", "include_deferred": false}
+}

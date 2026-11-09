@@ -1,0 +1,132 @@
+# One-shot setup, all idempotent (safe to run again). A Job can't be changed in place: to run
+# one again, delete it first:  kubectl -n ecom delete job -l app.kubernetes.io/component=init
+#
+#   oltp-init           store database, logins, schemas, tables (data comes from Airflow)
+#   connect-init        register the ClickHouse sink connectors (the source is registered by Airflow)
+#   superset-provision  ClickHouse connection, datasets, charts, "Live Orders" dashboard
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: oltp-init
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: oltp-init
+    app.kubernetes.io/component: init
+spec:
+  backoffLimit: 20  # retries while SQL Server starts
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: oltp-init
+        app.kubernetes.io/component: init
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      containers:
+        - name: init-db
+          image: ecom-storefront:1.0
+          args: ["init-db"]
+          envFrom:
+            - configMapRef: {name: store-env}
+          env:
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: MSSQL_SA_PASSWORD}
+            - name: OLTP_STOREFRONT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: OLTP_STOREFRONT_PASSWORD}
+            - name: OLTP_DEBEZIUM_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: OLTP_DEBEZIUM_PASSWORD}
+            - name: OLTP_ETL_READ_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: OLTP_ETL_READ_PASSWORD}
+            - name: OLTP_REVERSE_ETL_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: OLTP_REVERSE_ETL_PASSWORD}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: connect-init
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: connect-init
+    app.kubernetes.io/component: init
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: connect-init
+        app.kubernetes.io/component: init
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      initContainers:
+        # the sinks write to bronze tables, created by ClickHouse's init scripts
+        - name: wait-for-clickhouse
+          image: ecom-connect:1.0
+          command: ["bash", "-c", "until curl -fsS http://clickhouse:8123/ping; do echo waiting for ClickHouse; sleep 5; done"]
+      containers:
+        - name: register-sinks
+          image: ecom-connect:1.0
+          command: ["bash", "/scripts/register-sinks.sh"]  # waits for Kafka Connect itself
+          env:
+            - {name: CONNECT_URL, value: "http://connect:8083"}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - name: sinks
+              mountPath: /connectors/sinks
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: sinks
+          configMap:
+            name: connect-sinks
+        - name: scripts
+          configMap:
+            name: connect-scripts
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: superset-provision
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: superset-provision
+    app.kubernetes.io/component: init
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: superset-provision
+        app.kubernetes.io/component: init
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      containers:
+        - name: provision
+          image: ecom-superset:1.0
+          command: ["python", "/app/provision.py"]  # waits for Superset itself
+          env:
+            - {name: SUPERSET_URL, value: "http://superset:8088"}
+            - {name: ADMIN_USERNAME, value: admin}
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: SUPERSET_ADMIN_PASSWORD}
+            - name: CLICKHOUSE_BI_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_BI_PASSWORD}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}

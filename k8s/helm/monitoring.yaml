@@ -1,0 +1,54 @@
+# kube-prometheus-stack 92.13.1, release "monitoring" in namespace monitoring: Prometheus Operator,
+# Prometheus, Alertmanager, Grafana. Scrape targets and alert rules live with the platform
+# (k8s/80-monitoring.yaml), so Prometheus picks up monitors and rules from every namespace,
+# not only those labelled for this release.
+prometheus:
+  prometheusSpec:
+    retention: 7d
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: {cpu: 200m, memory: 512Mi}
+      limits: {memory: 1536Mi}
+
+grafana:
+  # secrets made from .env (k8s/README.md)
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  env:
+    GF_PLUGINS_PREINSTALL: grafana-clickhouse-datasource@4.23.2
+    GF_USERS_ALLOW_SIGN_UP: "false"
+  envValueFrom:
+    CLICKHOUSE_BI_PASSWORD:
+      secretKeyRef: {name: grafana-clickhouse, key: CLICKHOUSE_BI_PASSWORD}
+  # dashboards: any ConfigMap labelled grafana_dashboard=1 (ours is in namespace ecom)
+  sidecar:
+    dashboards:
+      searchNamespace: ALL
+  # the chart provisions Prometheus with uid "prometheus", as the dashboard expects
+  additionalDataSources:
+    - name: ClickHouse
+      uid: clickhouse
+      type: grafana-clickhouse-datasource
+      jsonData:
+        host: clickhouse.ecom.svc.cluster.local
+        port: 8123
+        protocol: http
+        username: bi
+        defaultDatabase: gold
+      secureJsonData:
+        password: $CLICKHOUSE_BI_PASSWORD
+
+# Managed and desktop clusters don't expose these control-plane endpoints; scraping them only
+# raises false alerts.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false

@@ -1,0 +1,101 @@
+# Money rules: charges, refunds, settlements. P1 = money or customer harm.
+
+- id: DQ-002
+  name: duplicate_payment_capture
+  severity: P1
+  owner: finance
+  layer: warehouse
+  description: More than one captured payment on one order (customer charged twice). Also caught in-stream.
+  sql: |
+    SELECT toString(order_id) AS ref, order_id, toFloat64(sum(amount) - min(amount)) AS amount,
+           concat(toString(count()), ' captured payments: ', arrayStringConcat(groupArray(ifNull(gateway_txn_id, '')), ', '))
+             AS detail
+    FROM silver.payments FINAL
+    WHERE _is_deleted = 0 AND captured_at IS NOT NULL AND method != 'cod'
+    GROUP BY order_id
+    HAVING count() > 1
+
+- id: DQ-003
+  name: missing_transaction
+  severity: P1
+  owner: finance
+  layer: recon
+  implemented_by: recon_payments_daily
+  description: A gateway settled money for a transaction the store never recorded (lost callback).
+
+- id: E2
+  name: captured_never_settled
+  severity: P1
+  owner: finance
+  layer: recon
+  implemented_by: recon_payments_daily
+  description: The store recorded a capture that no gateway settlement contains after 2 days.
+
+- id: DQ-004
+  name: delivered_without_payment
+  severity: P1
+  owner: finance
+  layer: warehouse
+  description: Prepaid order delivered while its payment was never captured (goods given away).
+  sql: |
+    SELECT toString(o.order_id) AS ref, o.order_id AS order_id, toFloat64(o.total_amount) AS amount,
+           concat('delivered, ', o.payment_method, ' payment never captured') AS detail
+    FROM silver.orders AS o FINAL
+    WHERE o._is_deleted = 0 AND o.status = 'delivered' AND o.payment_method != 'cod'
+      AND o.order_id NOT IN (
+        SELECT order_id FROM silver.payments FINAL WHERE _is_deleted = 0 AND captured_at IS NOT NULL)
+
+- id: DQ-006
+  name: cancelled_not_refunded
+  severity: P1
+  owner: finance
+  layer: warehouse
+  description: Order cancelled after payment, no completed refund 4 days later.
+  sql: |
+    SELECT toString(o.order_id) AS ref, o.order_id AS order_id, toFloat64(o.total_amount) AS amount,
+           'cancelled after payment, no refund' AS detail
+    FROM silver.orders AS o FINAL
+    WHERE o._is_deleted = 0 AND o.status = 'cancelled' AND o.updated_at < now() - INTERVAL 4 DAY
+      AND o.order_id IN (
+        SELECT order_id FROM silver.payments FINAL WHERE _is_deleted = 0 AND captured_at IS NOT NULL)
+      AND o.order_id NOT IN (
+        SELECT p.order_id
+        FROM silver.refunds AS r FINAL
+        INNER JOIN silver.payments AS p FINAL ON p.payment_id = r.payment_id
+        WHERE r._is_deleted = 0 AND r.status = 'completed')
+
+- id: DQ-009
+  name: payment_differs_from_total
+  severity: P2
+  owner: finance
+  layer: warehouse
+  description: The one captured payment of an order differs from the order total.
+  sql: |
+    SELECT toString(o.order_id) AS ref, o.order_id AS order_id, toFloat64(abs(p.captured - o.total_amount)) AS amount,
+           concat('captured ', toString(p.captured), ' vs total ', toString(o.total_amount)) AS detail
+    FROM silver.orders AS o FINAL
+    INNER JOIN (
+        SELECT order_id, sum(amount) AS captured, count() AS captures
+        FROM silver.payments FINAL
+        WHERE _is_deleted = 0 AND captured_at IS NOT NULL
+        GROUP BY order_id
+    ) AS p ON p.order_id = o.order_id
+    WHERE o._is_deleted = 0 AND p.captures = 1 AND abs(p.captured - o.total_amount) > 0.01
+
+- id: DQ-010
+  name: refund_exceeds_payment
+  severity: P1
+  owner: finance
+  layer: warehouse
+  description: Completed refunds on a payment add up to more than the payment.
+  sql: |
+    SELECT toString(p.payment_id) AS ref, p.order_id AS order_id, toFloat64(r.refunded - p.amount) AS amount,
+           concat('refunded ', toString(r.refunded), ' of ', toString(p.amount)) AS detail
+    FROM silver.payments AS p FINAL
+    INNER JOIN (
+        SELECT payment_id, sum(amount) AS refunded
+        FROM silver.refunds FINAL
+        WHERE _is_deleted = 0 AND status = 'completed'
+        GROUP BY payment_id
+    ) AS r ON r.payment_id = p.payment_id
+    WHERE p._is_deleted = 0 AND r.refunded > p.amount + 0.01

@@ -1,0 +1,234 @@
+# Apache Airflow 3.2.2 — the platform's control plane (LocalExecutor). Profile "core".
+# From the repo root, as part of everything:  docker compose up -d
+# Alone:  docker compose --env-file .env -f airflow/docker-compose.yaml --profile core up -d
+#
+# UI: http://localhost:8080 (user/password from .env)
+
+# Pinned project name: keeps the existing Postgres volume and container names.
+name: apache-airflow
+
+x-airflow-common:
+  &airflow-common
+  # Airflow + providers (mssql, kafka, docker) + clickhouse-connect; see Dockerfile/requirements.txt
+  build: .
+  image: ${AIRFLOW_IMAGE_NAME:-airflow-ml:3.2.2}
+  profiles: ["core"]
+  environment:
+    &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__PARALLELISM: "8"
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:-change-me-local-dev-secret}
+    AIRFLOW__API__BASE_URL: "http://localhost:${AIRFLOW_WEB_PORT:-8080}"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: "http://airflow-apiserver:8080/execution/"
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: Asia/Dhaka
+    # serves :8974/health, which the scheduler's healthcheck (and everything waiting on it) needs
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    _PIP_ADDITIONAL_REQUIREMENTS: ""
+
+    # --- connections (secrets interpolated from the root .env) ---
+    # legacy pipeline: SQL Server on the Windows host, database ecom_airflow
+    AIRFLOW_CONN_MSSQL_LOCAL: '{"conn_type": "mssql", "host": "host.docker.internal", "port": 1433, "login": "sa", "password": "${LEGACY_MSSQL_PASSWORD:-admin123}", "schema": "ecom_airflow"}'
+    # store database (container): read-only login, and the reverse-ETL login that can only write `ops`
+    AIRFLOW_CONN_OLTP_READ: '{"conn_type": "mssql", "host": "sqlserver", "port": 1433, "login": "etl_read", "password": "${OLTP_ETL_READ_PASSWORD}", "schema": "ecom_oltp"}'
+    AIRFLOW_CONN_OLTP_REVERSE_ETL: '{"conn_type": "mssql", "host": "sqlserver", "port": 1433, "login": "reverse_etl", "password": "${OLTP_REVERSE_ETL_PASSWORD}", "schema": "ecom_oltp"}'
+    AIRFLOW_CONN_KAFKA_DEFAULT: '{"conn_type": "kafka", "extra": {"bootstrap.servers": "kafka:9092", "group.id": "airflow", "socket.timeout.ms": 10000}}'
+    AIRFLOW_CONN_KAFKA_CONNECT: '{"conn_type": "http", "host": "connect", "port": 8083, "schema": "http"}'
+    AIRFLOW_CONN_CLICKHOUSE_DEFAULT: '{"conn_type": "generic", "host": "clickhouse", "port": 8123, "login": "airflow", "password": "${CLICKHOUSE_AIRFLOW_PASSWORD}"}'
+
+    # --- storefront containers started by DockerOperator (seed, CDC on/off) ---
+    ECOM_DOCKER_URL: tcp://docker-proxy:2375
+    ECOM_DOCKER_NETWORK: ecom-net
+    ECOM_STOREFRONT_IMAGE: ecom-storefront:1.0
+    ECOM_CONNECTORS_DIR: /opt/airflow/connectors
+    MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
+    OLTP_STOREFRONT_PASSWORD: ${OLTP_STOREFRONT_PASSWORD}
+    OLTP_DEBEZIUM_PASSWORD: ${OLTP_DEBEZIUM_PASSWORD}
+    OLTP_ETL_READ_PASSWORD: ${OLTP_ETL_READ_PASSWORD}
+    OLTP_REVERSE_ETL_PASSWORD: ${OLTP_REVERSE_ETL_PASSWORD}
+    PII_HASH_SALT: ${PII_HASH_SALT}
+
+    # --- dbt (run through Cosmos from /opt/airflow/dbt-venv) ---
+    DBT_PROJECT_DIR: /opt/airflow/dbt
+    DBT_EXECUTABLE: /opt/airflow/dbt-venv/bin/dbt
+    CLICKHOUSE_HOST: clickhouse
+    CLICKHOUSE_PORT: "8123"
+    CLICKHOUSE_TRANSFORM_PASSWORD: ${CLICKHOUSE_TRANSFORM_PASSWORD}
+
+    # --- ML containers and MLflow ---
+    ECOM_ML_IMAGE: ecom-ml:1.0
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+    CLICKHOUSE_AIRFLOW_PASSWORD: ${CLICKHOUSE_AIRFLOW_PASSWORD}
+
+    # --- metrics to Prometheus (monitoring/, profile ops) through the StatsD exporter ---
+    AIRFLOW__METRICS__STATSD_ON: "true"
+    AIRFLOW__METRICS__STATSD_HOST: statsd-exporter
+    AIRFLOW__METRICS__STATSD_PORT: "9125"
+    AIRFLOW__METRICS__STATSD_PREFIX: airflow
+
+    # --- notifications (optional: leave empty to only log) ---
+    TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+    - ./config:/opt/airflow/config
+    - ./plugins:/opt/airflow/plugins
+    - ./tests:/opt/airflow/tests:ro
+    - ../data:/opt/airflow/data                       # shared with superset/ and the simulator
+    - ../kafka/connectors:/opt/airflow/connectors:ro  # source connector configs (registered by DAGs)
+    - ../dbt:/opt/airflow/dbt                         # dbt project (writes target/ and logs/)
+    - ./include:/opt/airflow/include:ro               # data-quality rules, SQL
+  user: "${AIRFLOW_UID:-50000}:0"
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  depends_on:
+    &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16
+    profiles: ["core"]
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-db-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: always
+
+  # Read-mostly Docker API for DockerOperator: containers and images only, no volumes/exec/swarm.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    profiles: ["core"]
+    environment:
+      CONTAINERS: 1
+      IMAGES: 1
+      POST: 1
+      INFO: 1
+      VERSION: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: always
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "${AIRFLOW_WEB_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/version"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-triggerer:
+    <<: *airflow-common
+    command: triggerer
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type TriggererJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/{logs,dags,plugins,config,data}
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/{logs,plugins,config,data}
+        exec /entrypoint bash -c "airflow pools import /opt/airflow/config/pools.json && airflow version"
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}
+    user: "0:0"
+
+  # Legacy one-shot (old batch pipeline): makes sure data/star_schema exists for the DuckDB
+  # dashboard. Exits at once if the parquet is already there. Logic: scripts/bootstrap_pipeline.py
+  airflow-bootstrap:
+    <<: *airflow-common
+    command: python /opt/airflow/scripts/bootstrap_pipeline.py
+    volumes:
+      - ./scripts:/opt/airflow/scripts:ro
+      - ../data:/opt/airflow/data:ro
+    environment:
+      <<: *airflow-common-env
+      AIRFLOW_API_URL: "http://airflow-apiserver:8080"
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}
+    restart: "no"
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-apiserver:
+        condition: service_healthy
+      airflow-scheduler:
+        condition: service_healthy
+      airflow-dag-processor:
+        condition: service_healthy
+
+networks:
+  default:
+    name: ecom-net
+
+volumes:
+  postgres-db-volume:
+    # explicit name: same volume whether this file runs alone or from the root compose
+    name: apache-airflow_postgres-db-volume

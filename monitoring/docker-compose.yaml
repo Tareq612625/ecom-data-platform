@@ -1,0 +1,60 @@
+# Observability (profile "ops"): Prometheus + Grafana, Kafka lag exporter, StatsD exporter for Airflow.
+#   docker compose --env-file .env -f monitoring/docker-compose.yaml --profile ops up -d
+# Grafana http://localhost:3000 (admin / GRAFANA_ADMIN_PASSWORD) · Prometheus http://localhost:9090
+name: ecom-monitoring
+
+services:
+  prometheus:
+    profiles: ["ops"]
+    image: prom/prometheus:v3.15.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    mem_limit: 384m
+    restart: unless-stopped
+
+  grafana:
+    profiles: ["ops"]
+    image: grafana/grafana:13.0.12
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_PLUGINS_PREINSTALL: grafana-clickhouse-datasource@4.23.2
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      CLICKHOUSE_BI_PASSWORD: ${CLICKHOUSE_BI_PASSWORD:-}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    mem_limit: 384m
+    restart: unless-stopped
+
+  kafka-exporter:
+    profiles: ["ops"]
+    image: danielqsj/kafka-exporter:v1.10.0
+    command: ["--kafka.server=kafka:9092", "--group.filter=.*"]
+    mem_limit: 128m
+    restart: unless-stopped
+
+  statsd-exporter:
+    profiles: ["ops"]
+    image: prom/statsd-exporter:v0.31.0
+    command: ["--statsd.listen-udp=:9125", "--web.listen-address=:9102"]
+    mem_limit: 64m
+    restart: unless-stopped
+
+networks:
+  default:
+    name: ecom-net
+
+volumes:
+  prometheus-data:
+    name: ecom-prometheus-data
+  grafana-data:
+    name: ecom-grafana-data

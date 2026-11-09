@@ -1,0 +1,9 @@
+<!-- Local-machine server settings: stay well inside the container's 2 GB limit, keep logs quiet. -->
+<clickhouse>
+    <logger>
+        <level>warning</level>
+    </logger>
+    <max_server_memory_usage_to_ram_ratio>0.75</max_server_memory_usage_to_ram_ratio>
+    <mark_cache_size>268435456</mark_cache_size>
+    <concurrent_threads_soft_limit_num>4</concurrent_threads_soft_limit_num>
+</clickhouse>

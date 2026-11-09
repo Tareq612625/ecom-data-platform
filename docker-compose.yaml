@@ -1,0 +1,39 @@
+# E-commerce data platform — every stack with one command (run from this folder):
+#
+#   python tools/make_env.py          once: creates .env with random secrets
+#   docker compose up -d --build      starts the profiles listed in COMPOSE_PROFILES (.env)
+#   docker compose ps -a              one-shot jobs show "Exited (0)" when done
+#   docker compose down               stop; data and volumes are kept
+#
+# Profiles (memory): core ~4.5 GB · stream ~4.5 GB · apps ~1.5 GB · ml ~1 GB · ops ~1 GB
+#   core    Airflow, Superset, ClickHouse
+#   stream  SQL Server store, Kafka, Schema Registry, Connect, simulator
+#   apps    real-time stream apps (integrity, payments, trending, stock, reviews, COD risk, alerts)
+#   ml      MLflow (+ builds the training image Airflow runs)
+#   ops     Prometheus, Grafana, Kafka UI
+# Example: docker compose --profile apps --profile ops up -d
+#
+# Start order (depends_on + healthchecks):
+#   sqlserver ─► oltp-init ─► simulator (waits until Airflow seeds the store)
+#   kafka ─► kafka-init, schema-registry ─► connect ─► connect-init (sinks; needs clickhouse)
+#   postgres ─► airflow-init ─► airflow services ─► airflow-bootstrap (legacy) ─► superset-provision
+# Then trigger the Airflow DAG `seed_ecom_history` once and approve it.
+name: ecom-platform
+
+include:
+  - path: airflow/docker-compose.yaml
+    env_file: .env
+  - path: [superset/docker-compose.yaml, superset/docker-compose.platform.yaml]
+    env_file: .env
+  - path: clickhouse/docker-compose.yaml
+    env_file: .env
+  - path: [kafka/docker-compose.yaml, kafka/docker-compose.platform.yaml]
+    env_file: .env
+  - path: [storefront/docker-compose.yaml, storefront/docker-compose.platform.yaml]
+    env_file: .env
+  - path: stream-apps/docker-compose.yaml
+    env_file: .env
+  - path: ml/docker-compose.yaml
+    env_file: .env
+  - path: monitoring/docker-compose.yaml
+    env_file: .env

@@ -1,0 +1,21 @@
+{
+  "connector.class": "com.clickhouse.kafka.connect.ClickHouseSinkConnector",
+  "tasks.max": "1",
+  "topics": "dq.violations.v1,alerts.v1,enriched.order_risk.v1,enriched.review_sentiment.v1,enriched.trending_products.v1",
+  "topic2TableMap": "dq.violations.v1=dq_violations,alerts.v1=alerts,enriched.order_risk.v1=order_risk,enriched.review_sentiment.v1=review_sentiment,enriched.trending_products.v1=trending_products",
+  "hostname": "clickhouse",
+  "port": "8123",
+  "ssl": "false",
+  "database": "bronze",
+  "username": "ingest",
+  "password": "${env:CLICKHOUSE_INGEST_PASSWORD}",
+  "exactlyOnce": "false",
+  "errors.retry.timeout": "60",
+  "errors.tolerance": "all",
+  "errors.deadletterqueue.topic.name": "dlq.clickhouse-sink",
+  "errors.deadletterqueue.topic.replication.factor": "1",
+  "errors.deadletterqueue.context.headers.enable": "true",
+  "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+  "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+  "value.converter.schemas.enable": "false"
+}

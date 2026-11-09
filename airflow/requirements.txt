@@ -1,0 +1,23 @@
+# Python deps added on top of the base apache/airflow:3.2.2 image.
+# The Dockerfile installs them together with `apache-airflow==${AIRFLOW_VERSION}`, so pip picks
+# provider versions compatible with the installed Airflow instead of upgrading Airflow itself.
+# dbt is NOT here: it lives in /opt/airflow/dbt-venv (see Dockerfile).
+
+# data / warehouse
+pandas
+pyarrow
+clickhouse-connect>=0.8
+pyyaml
+
+# dbt orchestration (renders each dbt model and test as an Airflow task)
+astronomer-cosmos==1.15.1
+
+# machine learning (legacy DAG only; new models train in the ecom-ml image)
+scikit-learn
+
+# providers
+apache-airflow-providers-microsoft-mssql   # SQL Server (pulls pymssql)
+apache-airflow-providers-apache-kafka      # produce control messages, Kafka event triggers
+apache-airflow-providers-docker            # DockerOperator: storefront and ML containers (compose)
+apache-airflow-providers-cncf-kubernetes   # KubernetesPodOperator: the same containers on Kubernetes
+apache-airflow-providers-common-io         # ObjectStoragePath for the lake export

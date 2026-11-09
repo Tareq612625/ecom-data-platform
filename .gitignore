@@ -1,0 +1,24 @@
+# secrets (template: .env.example)
+.env
+*.env.local
+
+# runtime data and logs
+airflow/logs/
+data/
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# editors / OS
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store

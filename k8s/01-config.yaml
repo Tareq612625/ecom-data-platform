@@ -1,0 +1,52 @@
+# Plain settings (no secrets). Secrets come from the Secret ecom-secrets, made from .env (README).
+# After changing one of these, restart what uses it: kubectl -n ecom rollout restart deployment/<name>
+
+# the store database and the services the simulator talks to
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: store-env
+  namespace: ecom
+data:
+  OLTP_HOST: sqlserver
+  OLTP_PORT: "1433"
+  OLTP_DATABASE: ecom_oltp
+  KAFKA_BOOTSTRAP: kafka:9092
+  SCHEMA_REGISTRY_URL: http://schema-registry:8081
+  DATA_DIR: /data
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: stream-apps-env
+  namespace: ecom
+data:
+  KAFKA_BOOTSTRAP: kafka:9092
+  SCHEMA_REGISTRY_URL: http://schema-registry:8081
+  STATE_DIR: /state
+  METRICS_PORT: "8000"
+  CLICKHOUSE_HOST: clickhouse
+  CLICKHOUSE_USER: bi
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+---
+# Airflow reads this through extraEnvFrom (helm/airflow.yaml). DAGs start the storefront and ML
+# containers as pods (ECOM_TASK_RUNTIME=kubernetes), with secrets from ecom-secrets.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-ecom-env
+  namespace: ecom
+data:
+  ECOM_TASK_RUNTIME: kubernetes
+  ECOM_K8S_NAMESPACE: ecom
+  ECOM_SECRET_NAME: ecom-secrets
+  ECOM_STOREFRONT_IMAGE: ecom-storefront:1.0
+  ECOM_ML_IMAGE: ecom-ml:1.0
+  ECOM_IMAGE_PULL_POLICY: IfNotPresent
+  ECOM_CONNECTORS_DIR: /opt/airflow/connectors
+  DBT_PROJECT_DIR: /opt/airflow/dbt
+  DBT_EXECUTABLE: /opt/airflow/dbt-venv/bin/dbt
+  CLICKHOUSE_HOST: clickhouse
+  CLICKHOUSE_PORT: "8123"
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+  LAKE_ROOT: file:///opt/airflow/data/lake/gold

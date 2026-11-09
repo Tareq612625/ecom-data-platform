@@ -1,0 +1,105 @@
+# Order integrity rules. Each SQL returns: ref, order_id, amount (BDT at risk), detail.
+# Add a rule here and dq_warehouse_checks runs it on the next build (one mapped task per rule).
+
+- id: DQ-001
+  name: duplicate_order_submit
+  severity: P2
+  owner: operations
+  layer: warehouse
+  description: Same customer and amount, two orders within 2 minutes (double click or client retry).
+  sql: |
+    SELECT toString(b.order_id) AS ref, b.order_id AS order_id, toFloat64(b.total_amount) AS amount,
+           concat('same amount as order ', toString(a.order_id), ' placed seconds earlier') AS detail
+    FROM silver.orders AS a FINAL
+    INNER JOIN silver.orders AS b FINAL ON b.customer_id = a.customer_id
+    WHERE b.order_id > a.order_id
+      AND a.total_amount = b.total_amount
+      AND abs(dateDiff('second', a.placed_at, b.placed_at)) <= 120
+      AND a._is_deleted = 0 AND b._is_deleted = 0
+      AND b.placed_at >= now() - INTERVAL 7 DAY
+
+- id: DQ-007
+  name: illegal_status_change
+  severity: P2
+  owner: engineering
+  layer: warehouse
+  description: Order status changed along a path the state machine does not allow (also checked in-stream).
+  sql: |
+    SELECT toString(history_id) AS ref, order_id, 0.0 AS amount,
+           concat(ifNull(from_status, 'none'), ' -> ', to_status) AS detail
+    FROM silver.order_status_history FINAL
+    WHERE _is_deleted = 0 AND changed_at >= now() - INTERVAL 7 DAY
+      AND (ifNull(from_status, ''), to_status) NOT IN (
+        ('', 'placed'),
+        ('placed', 'payment_pending'), ('placed', 'confirmed'), ('placed', 'cancelled'),
+        ('payment_pending', 'paid'), ('payment_pending', 'cancelled'),
+        ('paid', 'confirmed'), ('paid', 'cancelled'),
+        ('confirmed', 'packed'), ('confirmed', 'cancelled'),
+        ('packed', 'shipped'), ('shipped', 'out_for_delivery'),
+        ('out_for_delivery', 'delivered'), ('out_for_delivery', 'delivery_failed'),
+        ('delivery_failed', 'out_for_delivery'), ('delivery_failed', 'rto'),
+        ('delivered', 'return_requested'), ('return_requested', 'returned'),
+        ('returned', 'refunded'), ('cancelled', 'refunded'), ('rto', 'refunded'))
+
+- id: DQ-008
+  name: order_total_mismatch
+  severity: P2
+  owner: engineering
+  layer: warehouse
+  description: Order subtotal differs from the sum of its lines (coupon or rounding bug).
+  sql: |
+    SELECT toString(o.order_id) AS ref, o.order_id AS order_id,
+           toFloat64(abs(o.subtotal - l.lines_total)) AS amount,
+           concat('subtotal ', toString(o.subtotal), ' vs lines ', toString(l.lines_total)) AS detail
+    FROM silver.orders AS o FINAL
+    INNER JOIN (
+        SELECT order_id, sum(line_total) AS lines_total
+        FROM silver.order_items FINAL
+        WHERE _is_deleted = 0
+        GROUP BY order_id
+    ) AS l ON l.order_id = o.order_id
+    WHERE o._is_deleted = 0 AND abs(o.subtotal - l.lines_total) > 0.01
+
+- id: DQ-011
+  name: impossible_timestamps
+  severity: P3
+  owner: engineering
+  layer: warehouse
+  description: Delivered before shipped, ordered before signing up, or a time in the future.
+  sql: |
+    SELECT concat('shipment:', toString(shipment_id)) AS ref, order_id, 0.0 AS amount,
+           'delivered before shipped' AS detail
+    FROM silver.shipments FINAL
+    WHERE _is_deleted = 0 AND delivered_at < shipped_at
+    UNION ALL
+    SELECT concat('signup:', toString(o.order_id)), o.order_id, 0.0, 'order placed before the customer signed up'
+    FROM silver.orders AS o FINAL
+    INNER JOIN silver.customers AS c FINAL ON c.customer_id = o.customer_id
+    WHERE o._is_deleted = 0 AND o.placed_at < c.signup_at
+    UNION ALL
+    SELECT concat('future:', toString(order_id)), order_id, 0.0, 'placed_at is in the future'
+    FROM silver.orders FINAL
+    WHERE _is_deleted = 0 AND placed_at > now() + INTERVAL 5 MINUTE
+
+- id: DQ-012
+  name: orphan_rows
+  severity: P2
+  owner: engineering
+  layer: warehouse
+  description: Lines, payments or parcels whose order is missing after a 15-minute grace period.
+  sql: |
+    SELECT concat('item:', toString(order_item_id)) AS ref, order_id, toFloat64(line_total) AS amount,
+           'order line without an order' AS detail
+    FROM silver.order_items FINAL
+    WHERE _is_deleted = 0 AND created_at < now() - INTERVAL 15 MINUTE
+      AND order_id NOT IN (SELECT order_id FROM silver.orders FINAL WHERE _is_deleted = 0)
+    UNION ALL
+    SELECT concat('payment:', toString(payment_id)), order_id, toFloat64(amount), 'payment without an order'
+    FROM silver.payments FINAL
+    WHERE _is_deleted = 0 AND created_at < now() - INTERVAL 15 MINUTE
+      AND order_id NOT IN (SELECT order_id FROM silver.orders FINAL WHERE _is_deleted = 0)
+    UNION ALL
+    SELECT concat('shipment:', toString(shipment_id)), order_id, 0.0, 'parcel without an order'
+    FROM silver.shipments FINAL
+    WHERE _is_deleted = 0 AND created_at < now() - INTERVAL 15 MINUTE
+      AND order_id NOT IN (SELECT order_id FROM silver.orders FINAL WHERE _is_deleted = 0)

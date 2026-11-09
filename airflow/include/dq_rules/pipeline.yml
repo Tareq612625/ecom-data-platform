@@ -1,0 +1,30 @@
+# Is the pipeline itself delivering everything, on time and in shape?
+
+- id: DQ-014
+  name: rows_lost_on_the_way
+  severity: P1
+  owner: data-platform
+  layer: recon
+  implemented_by: recon_completeness_hourly
+  description: Row counts or money sums per closed hour differ between SQL Server and the warehouse.
+
+- id: DQ-016
+  name: contract_violation
+  severity: P2
+  owner: data-platform
+  layer: pipeline
+  implemented_by: cdc_health_check
+  description: Records that failed deserialization or schema checks sit in a dead-letter queue.
+
+- id: DQ-017
+  name: late_data
+  severity: P3
+  owner: data-platform
+  layer: warehouse
+  description: Rows that reached the warehouse more than an hour after they changed in the store.
+  sql: |
+    SELECT concat('orders:', toString(toDate(_ingested_at))) AS ref, CAST(NULL AS Nullable(Int64)) AS order_id,
+           0.0 AS amount, concat(toString(count()), ' order changes arrived more than 1 hour late') AS detail
+    FROM silver.orders FINAL
+    WHERE _ingested_at >= now() - INTERVAL 1 DAY AND dateDiff('second', _source_ts, _ingested_at) > 3600
+    GROUP BY ref

@@ -1,0 +1,55 @@
+# Apache Superset on the ClickHouse warehouse. Profile "core".
+#   docker compose --env-file .env -f superset/docker-compose.yaml --profile core up -d --build
+# then open http://localhost:8088  (admin / admin)
+# Dashboards (made by superset-provision): "E-commerce Analytics" (whole history) and
+# "Live Orders" (today). They need ClickHouse with data: seed the store, run dbt_build_core, then
+#   docker compose up superset-provision
+name: ecom-superset
+
+services:
+  superset:
+    profiles: ["core"]
+    build: .
+    image: ecom-superset:latest
+    container_name: ecom-superset
+    command: ["/app/bootstrap.sh"]
+    ports:
+      - "8088:8088"
+    environment:
+      SUPERSET_SECRET_KEY: "ecom-local-dev-secret-change-me-please"
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: admin
+    volumes:
+      - superset-home:/app/superset_home
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8088/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 40
+      start_period: 60s
+
+  # one-shot: ClickHouse connection, datasets, charts and both dashboards (rebuilds them each run)
+  superset-provision:
+    profiles: ["core"]
+    build: .
+    image: ecom-superset:latest
+    container_name: ecom-superset-provision
+    depends_on:
+      superset:
+        condition: service_healthy
+    environment:
+      SUPERSET_URL: "http://superset:8088"
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: admin
+      CLICKHOUSE_BI_PASSWORD: ${CLICKHOUSE_BI_PASSWORD:-}
+    entrypoint: ["python", "/app/provision.py"]
+    restart: "no"
+
+networks:
+  default:
+    name: ecom-net
+
+volumes:
+  superset-home:
+    # explicit name: same volume whether this file runs alone or from the root compose
+    name: ecom-superset_superset-home

@@ -1,0 +1,29 @@
+# Repository-wide tool configuration (the storefront package has its own pyproject.toml).
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = [
+    "airflow/logs",
+    "data",
+    # legacy batch pipeline, kept until plan phase P4 retires it
+    "airflow/dags/services",
+    "airflow/dags/hello_world.py",
+    "airflow/dags/create_ecom_schema.py",
+    "airflow/dags/generate_ecom_orders.py",
+    "airflow/dags/build_ecom_star_schema.py",
+    "airflow/dags/ecommerce_ml.py",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "BLE", "UP", "SIM", "RUF"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # Bangla text and typographic symbols (×, –) are intentional
+    "SIM108",                      # if/else blocks are sometimes clearer than ternaries
+]
+
+[tool.ruff.lint.per-file-ignores]
+"superset/provision.py" = ["E501"]  # dashboard CSS strings
+
+[tool.ruff.lint.isort]
+known-first-party = ["storefront", "ecom", "stream_apps", "ecom_ml"]

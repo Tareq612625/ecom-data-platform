@@ -1,0 +1,142 @@
+# The store: SQL Server 2022 with SQL Server Agent (needed for CDC) and the simulator.
+# In a real company this database already exists; here it stands in for it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sqlserver
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: sqlserver
+spec:
+  selector:
+    app.kubernetes.io/name: sqlserver
+  ports:
+    - name: mssql
+      port: 1433
+      targetPort: mssql
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sqlserver
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: sqlserver
+spec:
+  serviceName: sqlserver
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sqlserver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sqlserver
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 10001  # mssql user in the image
+      containers:
+        - name: sqlserver
+          image: mcr.microsoft.com/mssql/server:2022-CU26-ubuntu-22.04
+          env:
+            - {name: ACCEPT_EULA, value: "Y"}
+            - {name: MSSQL_PID, value: Developer}
+            - {name: MSSQL_AGENT_ENABLED, value: "true"}
+            - {name: MSSQL_MEMORY_LIMIT_MB, value: "1536"}
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: MSSQL_SA_PASSWORD}
+          ports:
+            - name: mssql
+              containerPort: 1433
+          startupProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q 'SELECT 1' -b -o /dev/null
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q 'SELECT 1' -b -o /dev/null
+            periodSeconds: 15
+            timeoutSeconds: 10
+          resources:
+            requests: {cpu: 250m, memory: 1Gi}
+            limits: {memory: 2Gi}
+          volumeMounts:
+            - name: data
+              mountPath: /var/opt/mssql
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 10Gi
+---
+# Live store: waits until the store is seeded (Airflow seed_ecom_history), then trades around
+# the clock and writes daily partner reports to the shared volume.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simulator
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: simulator
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # exactly one trader
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: simulator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: simulator
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 0  # group-share the data volume with Airflow (uid 50000, gid 0)
+      containers:
+        - name: simulator
+          image: ecom-storefront:1.0
+          args: ["run"]
+          envFrom:
+            - configMapRef: {name: store-env}
+          env:
+            - {name: ORDERS_PER_MINUTE, value: "6"}
+            - {name: TIME_SCALE, value: "120"}
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: MSSQL_SA_PASSWORD}
+            - name: OLTP_STOREFRONT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: OLTP_STOREFRONT_PASSWORD}
+            - name: OLTP_DEBEZIUM_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: OLTP_DEBEZIUM_PASSWORD}
+            - name: OLTP_ETL_READ_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: OLTP_ETL_READ_PASSWORD}
+            - name: OLTP_REVERSE_ETL_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: OLTP_REVERSE_ETL_PASSWORD}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 384Mi}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: ecom-data

@@ -1,0 +1,83 @@
+# Kafka Connect in distributed mode, same image as docker compose (kafka/connect/Dockerfile):
+# Debezium SQL Server source + ClickHouse sink + Avro converter. Connectors are managed over the
+# REST API: sinks by the connect-init job, the Debezium source by Airflow (seed_ecom_history),
+# health by Airflow (cdc_health_check). Secrets reach connector configs as ${env:NAME}.
+apiVersion: v1
+kind: Service
+metadata:
+  name: connect
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: connect
+spec:
+  selector:
+    app.kubernetes.io/name: connect
+  ports:
+    - name: http
+      port: 8083
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: connect
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: connect
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: connect
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: connect
+    spec:
+      enableServiceLinks: false  # CONNECT_* variables are worker config (see schema-registry.yaml)
+      containers:
+        - name: connect
+          image: ecom-connect:1.0
+          env:
+            - name: CONNECT_REST_ADVERTISED_HOST_NAME  # workers forward REST calls to each other
+              valueFrom:
+                fieldRef: {fieldPath: status.podIP}
+            - {name: CONNECT_BOOTSTRAP_SERVERS, value: "kafka:9092"}
+            - {name: CONNECT_GROUP_ID, value: ecom-connect}
+            - {name: CONNECT_CONFIG_STORAGE_TOPIC, value: _connect-configs}
+            - {name: CONNECT_OFFSET_STORAGE_TOPIC, value: _connect-offsets}
+            - {name: CONNECT_STATUS_STORAGE_TOPIC, value: _connect-status}
+            - {name: CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR, value: "1"}
+            - {name: CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR, value: "1"}
+            - {name: CONNECT_STATUS_STORAGE_REPLICATION_FACTOR, value: "1"}
+            - {name: CONNECT_KEY_CONVERTER, value: io.confluent.connect.avro.AvroConverter}
+            - {name: CONNECT_VALUE_CONVERTER, value: io.confluent.connect.avro.AvroConverter}
+            - {name: CONNECT_KEY_CONVERTER_SCHEMA_REGISTRY_URL, value: "http://schema-registry:8081"}
+            - {name: CONNECT_VALUE_CONVERTER_SCHEMA_REGISTRY_URL, value: "http://schema-registry:8081"}
+            - {name: CONNECT_PLUGIN_PATH, value: "/usr/share/java,/usr/share/confluent-hub-components,/opt/connectors"}
+            - {name: CONNECT_CONFIG_PROVIDERS, value: env}
+            - {name: CONNECT_CONFIG_PROVIDERS_ENV_CLASS, value: org.apache.kafka.common.config.provider.EnvVarConfigProvider}
+            - {name: KAFKA_HEAP_OPTS, value: "-Xms512m -Xmx768m"}
+            - name: OLTP_DEBEZIUM_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: OLTP_DEBEZIUM_PASSWORD}
+            - name: CLICKHOUSE_INGEST_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_INGEST_PASSWORD}
+          ports:
+            - name: http
+              containerPort: 8083
+          startupProbe:
+            httpGet: {path: /connectors, port: http}
+            periodSeconds: 10
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /connectors, port: http}
+            periodSeconds: 15
+          livenessProbe:
+            httpGet: {path: /connectors, port: http}
+            periodSeconds: 30
+            failureThreshold: 5
+          resources:
+            requests: {cpu: 250m, memory: 768Mi}
+            limits: {memory: 1280Mi}

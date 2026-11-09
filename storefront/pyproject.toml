@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "storefront"
+version = "1.0.0"
+description = "Simulated Bangladeshi marketplace: store database, order lifecycle, clickstream, partner reports"
+requires-python = ">=3.12"
+dependencies = [
+    "sqlalchemy~=2.0.40",
+    "pymssql~=2.3",
+    "pydantic-settings~=2.10",
+    "confluent-kafka[avro,schemaregistry]~=2.12",
+]
+
+[project.optional-dependencies]
+dev = ["pytest~=9.0", "ruff~=0.17"]
+
+[project.scripts]
+storefront = "storefront.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,394 @@
+# Real-time apps (Quix Streams, exactly-once). One image, one Deployment per app.
+# State lives in RocksDB on an emptyDir: Quix restores it from its changelog topics after a move.
+# Rolling updates stop the old pod first (maxSurge 0) so two copies never rebalance against each other.
+# integrity-monitor: duplicate captures and illegal status changes -> dq.violations.v1
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: integrity-monitor
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: integrity-monitor
+    app.kubernetes.io/component: stream-app
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrity-monitor
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: integrity-monitor
+        app.kubernetes.io/component: stream-app
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: app
+          image: ecom-stream-apps:1.0
+          args: ["integrity-monitor"]
+          envFrom:
+            - configMapRef: {name: stream-apps-env}
+          env:
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_BI_PASSWORD}
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_BOT_TOKEN, optional: true}
+            - name: TELEGRAM_CHAT_ID
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_CHAT_ID, optional: true}
+          ports:
+            - name: metrics
+              containerPort: 8000
+          readinessProbe:
+            tcpSocket: {port: metrics}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - name: state
+              mountPath: /state
+      volumes:
+        - name: state
+          emptyDir: {sizeLimit: 1Gi}
+---
+# gateway-health: payment failure rate per gateway vs its baseline -> alerts.v1
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-health
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: gateway-health
+    app.kubernetes.io/component: stream-app
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway-health
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gateway-health
+        app.kubernetes.io/component: stream-app
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: app
+          image: ecom-stream-apps:1.0
+          args: ["gateway-health"]
+          envFrom:
+            - configMapRef: {name: stream-apps-env}
+          env:
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_BI_PASSWORD}
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_BOT_TOKEN, optional: true}
+            - name: TELEGRAM_CHAT_ID
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_CHAT_ID, optional: true}
+          ports:
+            - name: metrics
+              containerPort: 8000
+          readinessProbe:
+            tcpSocket: {port: metrics}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - name: state
+              mountPath: /state
+      volumes:
+        - name: state
+          emptyDir: {sizeLimit: 1Gi}
+---
+# trending-detector: products trending in click and cart events
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trending-detector
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: trending-detector
+    app.kubernetes.io/component: stream-app
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: trending-detector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: trending-detector
+        app.kubernetes.io/component: stream-app
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: app
+          image: ecom-stream-apps:1.0
+          args: ["trending-detector"]
+          envFrom:
+            - configMapRef: {name: stream-apps-env}
+          env:
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_BI_PASSWORD}
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_BOT_TOKEN, optional: true}
+            - name: TELEGRAM_CHAT_ID
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_CHAT_ID, optional: true}
+          ports:
+            - name: metrics
+              containerPort: 8000
+          readinessProbe:
+            tcpSocket: {port: metrics}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - name: state
+              mountPath: /state
+      volumes:
+        - name: state
+          emptyDir: {sizeLimit: 1Gi}
+---
+# stock-guard: low stock per warehouse -> alerts.v1
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stock-guard
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: stock-guard
+    app.kubernetes.io/component: stream-app
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: stock-guard
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: stock-guard
+        app.kubernetes.io/component: stream-app
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: app
+          image: ecom-stream-apps:1.0
+          args: ["stock-guard"]
+          envFrom:
+            - configMapRef: {name: stream-apps-env}
+          env:
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_BI_PASSWORD}
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_BOT_TOKEN, optional: true}
+            - name: TELEGRAM_CHAT_ID
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_CHAT_ID, optional: true}
+          ports:
+            - name: metrics
+              containerPort: 8000
+          readinessProbe:
+            tcpSocket: {port: metrics}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - name: state
+              mountPath: /state
+      volumes:
+        - name: state
+          emptyDir: {sizeLimit: 1Gi}
+---
+# review-enricher: review language, sentiment, aspects; negative-review spikes
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: review-enricher
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: review-enricher
+    app.kubernetes.io/component: stream-app
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: review-enricher
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: review-enricher
+        app.kubernetes.io/component: stream-app
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: app
+          image: ecom-stream-apps:1.0
+          args: ["review-enricher"]
+          envFrom:
+            - configMapRef: {name: stream-apps-env}
+          env:
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_BI_PASSWORD}
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_BOT_TOKEN, optional: true}
+            - name: TELEGRAM_CHAT_ID
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_CHAT_ID, optional: true}
+          ports:
+            - name: metrics
+              containerPort: 8000
+          readinessProbe:
+            tcpSocket: {port: metrics}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - name: state
+              mountPath: /state
+      volumes:
+        - name: state
+          emptyDir: {sizeLimit: 1Gi}
+---
+# rto-scorer: COD refusal risk per new order (MLflow champion model)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rto-scorer
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: rto-scorer
+    app.kubernetes.io/component: stream-app
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rto-scorer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rto-scorer
+        app.kubernetes.io/component: stream-app
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: app
+          image: ecom-stream-apps:1.0
+          args: ["rto-scorer"]
+          envFrom:
+            - configMapRef: {name: stream-apps-env}
+          env:
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_BI_PASSWORD}
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_BOT_TOKEN, optional: true}
+            - name: TELEGRAM_CHAT_ID
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_CHAT_ID, optional: true}
+          ports:
+            - name: metrics
+              containerPort: 8000
+          readinessProbe:
+            tcpSocket: {port: metrics}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - name: state
+              mountPath: /state
+      volumes:
+        - name: state
+          emptyDir: {sizeLimit: 1Gi}
+---
+# alert-router: alerts.v1 -> Telegram, throttled
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-router
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: alert-router
+    app.kubernetes.io/component: stream-app
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alert-router
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alert-router
+        app.kubernetes.io/component: stream-app
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: app
+          image: ecom-stream-apps:1.0
+          args: ["alert-router"]
+          envFrom:
+            - configMapRef: {name: stream-apps-env}
+          env:
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: CLICKHOUSE_BI_PASSWORD}
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_BOT_TOKEN, optional: true}
+            - name: TELEGRAM_CHAT_ID
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: TELEGRAM_CHAT_ID, optional: true}
+          ports:
+            - name: metrics
+              containerPort: 8000
+          readinessProbe:
+            tcpSocket: {port: metrics}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - name: state
+              mountPath: /state
+      volumes:
+        - name: state
+          emptyDir: {sizeLimit: 1Gi}

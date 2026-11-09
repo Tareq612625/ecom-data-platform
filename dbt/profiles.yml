@@ -1,0 +1,29 @@
+# Credentials come from the environment (root .env via the Airflow containers).
+ecom:
+  target: prod
+  outputs:
+    prod:
+      type: clickhouse
+      driver: http
+      host: "{{ env_var('CLICKHOUSE_HOST', 'clickhouse') }}"
+      port: "{{ env_var('CLICKHOUSE_PORT', '8123') | int }}"
+      user: transform
+      password: "{{ env_var('CLICKHOUSE_TRANSFORM_PASSWORD') }}"
+      schema: gold
+      secure: false
+      threads: 4
+      connect_timeout: 30
+      send_receive_timeout: 600
+    # write-audit-publish: finance marts are built here, audited, then EXCHANGEd into gold
+    wap:
+      type: clickhouse
+      driver: http
+      host: "{{ env_var('CLICKHOUSE_HOST', 'clickhouse') }}"
+      port: "{{ env_var('CLICKHOUSE_PORT', '8123') | int }}"
+      user: transform
+      password: "{{ env_var('CLICKHOUSE_TRANSFORM_PASSWORD') }}"
+      schema: gold_staging
+      secure: false
+      threads: 2
+      connect_timeout: 30
+      send_receive_timeout: 600

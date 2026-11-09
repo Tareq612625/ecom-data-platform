@@ -1,0 +1,82 @@
+# The store: SQL Server 2022 (with SQL Server Agent, needed for CDC) and the simulator.
+# Part of the root platform (profile "stream"). Alone, from the repo root:
+#   docker compose --env-file .env -f storefront/docker-compose.yaml --profile stream up -d
+#
+# Host port 14330 avoids clashing with a SQL Server installed on Windows (1433).
+name: ecom-storefront
+
+x-store-env: &store-env
+  OLTP_HOST: sqlserver
+  OLTP_PORT: "1433"
+  OLTP_DATABASE: ecom_oltp
+  MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?set MSSQL_SA_PASSWORD in .env}
+  OLTP_STOREFRONT_PASSWORD: ${OLTP_STOREFRONT_PASSWORD:?set OLTP_STOREFRONT_PASSWORD in .env}
+  OLTP_DEBEZIUM_PASSWORD: ${OLTP_DEBEZIUM_PASSWORD:?set OLTP_DEBEZIUM_PASSWORD in .env}
+  OLTP_ETL_READ_PASSWORD: ${OLTP_ETL_READ_PASSWORD:?set OLTP_ETL_READ_PASSWORD in .env}
+  OLTP_REVERSE_ETL_PASSWORD: ${OLTP_REVERSE_ETL_PASSWORD:?set OLTP_REVERSE_ETL_PASSWORD in .env}
+  KAFKA_BOOTSTRAP: kafka:9092
+  SCHEMA_REGISTRY_URL: http://schema-registry:8081
+  DATA_DIR: /data
+
+services:
+  sqlserver:
+    profiles: ["stream"]
+    image: mcr.microsoft.com/mssql/server:2022-CU26-ubuntu-22.04
+    hostname: sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?set MSSQL_SA_PASSWORD in .env}
+      MSSQL_AGENT_ENABLED: "true"
+      MSSQL_MEMORY_LIMIT_MB: "1536"
+    ports:
+      - "14330:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 40s
+    restart: unless-stopped
+
+  # one-shot: database, logins, schemas, tables (idempotent; data comes from Airflow seed_ecom_history)
+  oltp-init:
+    profiles: ["stream"]
+    build:
+      context: ..
+      dockerfile: storefront/Dockerfile
+    image: ecom-storefront:1.0
+    command: ["init-db"]
+    environment: *store-env
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    restart: "no"
+
+  # live store: waits until the store is seeded, then trades around the clock
+  simulator:
+    profiles: ["stream"]
+    image: ecom-storefront:1.0
+    command: ["run"]
+    environment:
+      <<: *store-env
+      ORDERS_PER_MINUTE: ${SIM_ORDERS_PER_MINUTE:-6}
+      TIME_SCALE: ${SIM_TIME_SCALE:-120}
+    volumes:
+      - ../data:/data
+    mem_limit: 384m
+    depends_on:
+      oltp-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+networks:
+  default:
+    name: ecom-net
+
+volumes:
+  sqlserver-data:
+    name: ecom-sqlserver-data

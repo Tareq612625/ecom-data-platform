@@ -1,0 +1,5 @@
+# Scripts run inside Linux containers (bind mounts, ConfigMaps): keep LF even on Windows checkouts.
+* text=auto
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.Dockerfile text eol=lf

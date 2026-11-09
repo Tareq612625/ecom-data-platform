@@ -1,0 +1,23 @@
+{
+  "type": "record",
+  "name": "WebEvent",
+  "namespace": "bd.ecom.events.web.v1",
+  "doc": "One browsing event from the storefront (web or app). Key: session_id. Contract: docs/02-data-model.md §6. Evolve with BACKWARD-compatible changes only (add optional fields with defaults).",
+  "fields": [
+    {"name": "event_id", "type": "string", "doc": "UUID; dedupe key"},
+    {"name": "event_type", "type": {"type": "enum", "name": "WebEventType", "symbols": ["session_start", "product_view", "search", "add_to_cart", "remove_from_cart", "wishlist_add", "checkout_start"]}},
+    {"name": "event_time", "type": {"type": "long", "logicalType": "timestamp-millis"}, "doc": "when it happened on the device (UTC)"},
+    {"name": "session_id", "type": "string"},
+    {"name": "anonymous_id", "type": "string"},
+    {"name": "customer_id", "type": ["null", "long"], "default": null, "doc": "null until the visitor logs in"},
+    {"name": "sku_id", "type": ["null", "long"], "default": null},
+    {"name": "product_id", "type": ["null", "long"], "default": null},
+    {"name": "price", "type": ["null", {"type": "bytes", "logicalType": "decimal", "precision": 14, "scale": 2}], "default": null, "doc": "BDT"},
+    {"name": "search_query", "type": ["null", "string"], "default": null},
+    {"name": "channel", "type": {"type": "enum", "name": "Channel", "symbols": ["web", "app"]}},
+    {"name": "device", "type": "string"},
+    {"name": "utm_source", "type": ["null", "string"], "default": null},
+    {"name": "utm_campaign", "type": ["null", "string"], "default": null},
+    {"name": "division", "type": ["null", "string"], "default": null}
+  ]
+}

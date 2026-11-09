@@ -1,0 +1,40 @@
+name: ecom
+version: "1.0.0"
+config-version: 2
+profile: ecom
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: target
+clean-targets: [target, dbt_packages, logs]
+
+# Databases (ClickHouse "schemas"): see macros/generate_schema_name.sql
+#   staging  views over silver + intermediate logic
+#   gold     star schema (tables) and live marts (views)
+#   target   finance marts: gold in prod, gold_staging in the `wap` target (write-audit-publish)
+models:
+  ecom:
+    staging:
+      +schema: staging
+      +materialized: view
+      +tags: [staging]
+    intermediate:
+      +schema: staging
+      +materialized: view
+      +tags: [intermediate]
+    marts:
+      core:
+        +schema: gold
+        +materialized: table
+        +tags: [core]
+      live:
+        +schema: gold
+        +materialized: view
+        +tags: [live]
+      finance:
+        +materialized: table
+        +tags: [finance]
+
+vars:
+  business_tz: "Asia/Dhaka"

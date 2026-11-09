@@ -1,0 +1,3 @@
+# Not DAG files — keep the dag-processor from trying to parse them as DAGs.
+services/
+sql/

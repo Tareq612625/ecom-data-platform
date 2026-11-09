@@ -1,0 +1,72 @@
+version: 2
+
+sources:
+  - name: silver
+    description: Current row per primary key of every store table (ReplacingMergeTree, read with FINAL).
+    schema: silver
+    loaded_at_field: _ingested_at
+    freshness:
+      warn_after: {count: 15, period: minute}
+      error_after: {count: 60, period: minute}
+    tables:
+      - name: customers
+      - name: addresses
+      - name: categories
+      - name: brands
+      - name: sellers
+      - name: products
+      - name: product_variants
+      - name: price_history
+      - name: warehouses
+      - name: inventory
+      - name: inventory_movements
+      - name: campaigns
+      - name: coupons
+      - name: orders
+      - name: order_items
+      - name: order_status_history
+      - name: order_coupons
+      - name: payments
+      - name: payment_attempts
+      - name: refunds
+      - name: couriers
+      - name: shipments
+      - name: shipment_events
+      - name: returns
+      - name: return_items
+      - name: reviews
+      - name: review_votes
+
+  - name: bronze
+    description: Append-only change history and stream-app outputs.
+    schema: bronze
+    tables:
+      - name: customers_cdc
+      - name: addresses_cdc
+      - name: web_events
+      - name: dq_violations
+      - name: alerts
+      - name: order_risk
+      - name: review_sentiment
+      - name: trending_products
+
+  - name: ext
+    description: Partner files loaded by Airflow.
+    schema: ext
+    tables:
+      - name: gateway_settlements
+      - name: courier_remittances
+
+  - name: dq
+    schema: dq
+    tables:
+      - name: rule_results
+      - name: exceptions
+      - name: settlement_match
+      - name: remittance_match
+
+  - name: ml
+    schema: ml
+    tables:
+      - name: forecast_daily
+      - name: forecast_accuracy

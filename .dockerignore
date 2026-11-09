@@ -1,0 +1,16 @@
+# Build context = repository root (storefront, stream-apps, Kubernetes Airflow image).
+# Keep secrets, data and local build output out of every image.
+.env
+.git
+.github
+data
+docs
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/.venv
+airflow/logs
+dbt/target
+dbt/logs
+dbt/dbt_packages

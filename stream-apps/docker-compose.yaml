@@ -1,0 +1,57 @@
+# Real-time apps (profile "apps"; ~150 MB each). They need the stream profile running (Kafka).
+#   docker compose --env-file .env -f stream-apps/docker-compose.yaml --profile apps up -d --build
+name: ecom-stream-apps
+
+x-app: &app
+  profiles: ["apps"]
+  image: ecom-stream-apps:1.0
+  environment:
+    KAFKA_BOOTSTRAP: kafka:9092
+    SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    STATE_DIR: /state
+    METRICS_PORT: "8000"
+    CLICKHOUSE_HOST: clickhouse
+    CLICKHOUSE_USER: bi
+    CLICKHOUSE_PASSWORD: ${CLICKHOUSE_BI_PASSWORD:-}
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+    TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+  volumes:
+    - stream-state:/state
+  mem_limit: 256m
+  restart: unless-stopped
+
+services:
+  integrity-monitor:
+    <<: *app
+    build:
+      context: ..
+      dockerfile: stream-apps/Dockerfile
+    command: ["integrity-monitor"]
+  gateway-health:
+    <<: *app
+    command: ["gateway-health"]
+  trending-detector:
+    <<: *app
+    command: ["trending-detector"]
+  stock-guard:
+    <<: *app
+    command: ["stock-guard"]
+  review-enricher:
+    <<: *app
+    command: ["review-enricher"]
+  rto-scorer:
+    <<: *app
+    command: ["rto-scorer"]
+    mem_limit: 512m
+  alert-router:
+    <<: *app
+    command: ["alert-router"]
+
+networks:
+  default:
+    name: ecom-net
+
+volumes:
+  stream-state:
+    name: ecom-stream-state

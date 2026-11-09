@@ -1,0 +1,45 @@
+# Pipeline SLO alerts (docs/07-operations.md §1). Data freshness and completeness are checked in
+# ClickHouse (Grafana panel, Airflow recon DAGs); these cover the moving parts.
+groups:
+  - name: pipeline
+    rules:
+      - alert: ConsumerLagHigh
+        expr: sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"connect-.*|stream-apps\\..*"}) > 5000
+        for: 5m
+        labels: {severity: P2}
+        annotations:
+          summary: "{{ $labels.consumergroup }} is {{ $value }} messages behind"
+
+      - alert: StreamAppDown
+        expr: up{job="stream-apps"} == 0
+        for: 2m
+        labels: {severity: P1}
+        annotations:
+          summary: "stream app {{ $labels.instance }} is down"
+
+      - alert: StreamAppSkippingRecords
+        expr: increase(stream_app_processing_errors_total[10m]) > 0
+        labels: {severity: P2}
+        annotations:
+          summary: "{{ $labels.app }} skipped {{ $value }} records in 10 minutes"
+
+      - alert: ClickHouseDown
+        expr: up{job="clickhouse"} == 0
+        for: 2m
+        labels: {severity: P1}
+        annotations:
+          summary: ClickHouse is not answering
+
+      - alert: ClickHouseTooManyParts
+        expr: ClickHouseAsyncMetrics_MaxPartCountForPartition > 300
+        for: 10m
+        labels: {severity: P2}
+        annotations:
+          summary: "a partition has {{ $value }} parts; inserts are batched too small"
+
+      - alert: AirflowSchedulerStopped
+        expr: rate(airflow_scheduler_heartbeat[5m]) == 0
+        for: 5m
+        labels: {severity: P1}
+        annotations:
+          summary: the Airflow scheduler has stopped heart-beating

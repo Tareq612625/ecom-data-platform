@@ -1,0 +1,87 @@
+# Superset 4.1 with the ClickHouse driver (superset/Dockerfile). The "Live Orders" dashboard is
+# created by the superset-provision job (init-jobs.yaml). Metadata in SQLite on its own volume,
+# as in docker compose; for several replicas, point it at Postgres + Redis.
+apiVersion: v1
+kind: Service
+metadata:
+  name: superset
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: superset
+spec:
+  selector:
+    app.kubernetes.io/name: superset
+  ports:
+    - name: http
+      port: 8088
+      targetPort: http
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: superset-home
+  namespace: ecom
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: superset
+  namespace: ecom
+  labels:
+    app.kubernetes.io/name: superset
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: superset
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: superset
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 1000  # superset user in the image
+      containers:
+        - name: superset
+          image: ecom-superset:1.0
+          command: ["/app/bootstrap.sh"]
+          env:
+            - {name: ADMIN_USERNAME, value: admin}
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: SUPERSET_ADMIN_PASSWORD}
+            - name: SUPERSET_SECRET_KEY
+              valueFrom:
+                secretKeyRef: {name: ecom-secrets, key: SUPERSET_SECRET_KEY}
+          ports:
+            - name: http
+              containerPort: 8088
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60  # first start migrates the metadata database
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 15
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            failureThreshold: 5
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {memory: 2Gi}
+          volumeMounts:
+            - name: home
+              mountPath: /app/superset_home
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: superset-home
