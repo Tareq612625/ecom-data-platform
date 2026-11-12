@@ -28,6 +28,9 @@ x-airflow-common:
     AIRFLOW__CORE__DEFAULT_TIMEZONE: Asia/Dhaka
     # serves :8974/health, which the scheduler's healthcheck (and everything waiting on it) needs
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # re-parse each DAG file every 2 minutes, not 30 s: parsing (Cosmos runs dbt ls) is most of the
+    # dag-processor's CPU on a laptop; new or changed DAG files still appear within ~2 minutes
+    AIRFLOW__DAG_PROCESSOR__MIN_FILE_PROCESS_INTERVAL: "120"
     _PIP_ADDITIONAL_REQUIREMENTS: ""
 
     # --- connections (secrets interpolated from the root .env) ---
@@ -160,7 +163,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
       interval: 30s
-      timeout: 10s
+      timeout: 30s  # the CLI alone can take >10 s while DAGs are parsing
       retries: 5
       start_period: 30s
     restart: always
@@ -175,7 +178,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", 'airflow jobs check --job-type TriggererJob --hostname "$${HOSTNAME}"']
       interval: 30s
-      timeout: 10s
+      timeout: 30s  # the CLI alone can take >10 s while DAGs are parsing
       retries: 5
       start_period: 30s
     restart: always
@@ -192,6 +195,8 @@ services:
       - |
         mkdir -p /opt/airflow/{logs,dags,plugins,config,data}
         chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/{logs,plugins,config,data}
+        # data/ is shared with the simulator (user 10001, group 0): it writes the partner files
+        chmod -R g+rwX /opt/airflow/data
         exec /entrypoint bash -c "airflow pools import /opt/airflow/config/pools.json && airflow version"
     environment:
       <<: *airflow-common-env

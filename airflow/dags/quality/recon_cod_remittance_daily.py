@@ -34,7 +34,8 @@ with DAG(
 
         return match_remittances(ClickHouseHook().get_client())
 
-    @task
+    # fails the run on a new P1 finding (the alert); a retry can't change the finding
+    @task(retries=0)
     def report(result: dict) -> dict:
         from ecom.dq import scorecard
 

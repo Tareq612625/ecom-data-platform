@@ -34,17 +34,28 @@ def wape(actual, predicted) -> float:
     return float(abs(actual - predicted).sum()) / actual_sum if actual_sum else 0.0
 
 
+def to_days(values):
+    """Dates as pandas timestamps at day resolution (ClickHouse sends Date as datetime64[s])."""
+    import pandas as pd
+
+    return pd.to_datetime(values).astype("datetime64[ns]").dt.normalize()
+
+
 def campaign_frame(client, days):
     import pandas as pd
 
     campaigns = client.query_df(CAMPAIGN_SQL)
+    starts, ends = to_days(campaigns["start_day"]), to_days(campaigns["end_day"])
     rows = []
     for day in days:
-        active = campaigns[(campaigns.start_day <= day) & (campaigns.end_day >= day)]
+        ts = pd.Timestamp(day)
+        active = campaigns[(starts <= ts) & (ends >= ts)]
         discount = float(active.discount_pct.max()) if len(active) else 0.0
-        rows.append({"ds": pd.Timestamp(day), "campaign_discount": discount,
+        rows.append({"ds": ts, "campaign_discount": discount,
                      "is_weekend": float(day.weekday() in (4, 5)), "month_end": float(day.day >= 25)})
-    return pd.DataFrame(rows)
+    frame = pd.DataFrame(rows)
+    frame["ds"] = to_days(frame["ds"])
+    return frame
 
 
 def run(horizon: int = 30, backtest_weeks: int = 4) -> dict[str, Any]:
@@ -60,7 +71,8 @@ def run(horizon: int = 30, backtest_weeks: int = 4) -> dict[str, Any]:
     history = client.query_df(HISTORY_SQL)
     if history.empty:
         return {"status": "no data"}
-    history["ds"] = pd.to_datetime(history["ds"])
+    # one date type everywhere: a [s] vs [ns] mismatch makes the reindex below miss every row
+    history["ds"] = to_days(history["ds"])
     # complete every series with zero-sales days
     full_index = pd.MultiIndex.from_product(
         [history.unique_id.unique(), pd.date_range(history.ds.min(), history.ds.max(), freq="D")],

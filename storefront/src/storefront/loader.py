@@ -60,7 +60,8 @@ def load_open_orders(conn: Connection, rng: random.Random) -> list[OrderCtx]:
     q = lambda sql: conn.execute(text(sql)).all()  # noqa: E731
     statuses = ", ".join(f"'{s}'" for s in OPEN_STATUSES)
     rows = q(f"""
-        SELECT o.order_id, o.order_number, o.customer_id, a.division, o.payment_method, o.status, o.total_amount
+        SELECT o.order_id, o.order_number, o.customer_id, a.division, o.payment_method, o.status, o.total_amount,
+               o.discount_total
         FROM dbo.orders o JOIN dbo.addresses a ON a.address_id = o.shipping_address_id
         WHERE o.status IN ({statuses})""")
     if not rows:
@@ -91,7 +92,7 @@ def load_open_orders(conn: Connection, rng: random.Random) -> list[OrderCtx]:
                            "JOIN dbo.returns r ON r.return_id = ri.return_id GROUP BY r.return_id"))
 
     out: list[OrderCtx] = []
-    for oid, number, cid, division, method, status, total in rows:
+    for oid, number, cid, division, method, status, total, coupon_discount in rows:
         payment_id, payment_status = first_payment.get(oid, (None, None))
         if payment_id is None or oid not in lines:
             continue
@@ -99,7 +100,8 @@ def load_open_orders(conn: Connection, rng: random.Random) -> list[OrderCtx]:
         if status == "cancelled" and (not paid or payment_id in refunded or oid in no_refund):
             continue  # nothing left to do (or a deliberately unrefunded DQ-006 case)
         ctx = OrderCtx(oid, number, cid, division, method, status, Decimal(total), lines[oid], payment_id,
-                       paid=paid, attempts=attempts.get(payment_id, 0))
+                       paid=paid, attempts=attempts.get(payment_id, 0),
+                       coupon_discount=Decimal(coupon_discount or 0))
         if oid in shipments:
             sid, courier, wh, promised, shipped, ship_status = shipments[oid]
             if status == "rto" and ship_status == "rto_received":

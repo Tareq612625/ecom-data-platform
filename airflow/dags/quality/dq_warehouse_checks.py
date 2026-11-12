@@ -43,7 +43,8 @@ with DAG(
         get_current_context()["rule_id"] = rule["id"]  # readable label for the mapped task
         return execute_rule(rule, run_id=ti.run_id)
 
-    @task(trigger_rule="all_done", outlets=[DQ_RESULTS])
+    # fails the run on a new P1 finding (the alert); a retry can't change the finding
+    @task(trigger_rule="all_done", outlets=[DQ_RESULTS], retries=0)
     def scorecard(results: list[dict]) -> dict:
         from ecom.dq import scorecard
 

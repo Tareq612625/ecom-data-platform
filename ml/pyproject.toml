@@ -10,12 +10,16 @@ requires-python = ">=3.12"
 dependencies = []  # ecom_ml.features is pure Python, so the stream apps can install it lightly
 
 [project.optional-dependencies]
-serve = ["mlflow-skinny==3.17.2", "lightgbm==4.6.0", "pandas>=2.2", "clickhouse-connect>=0.8"]
+# MLflow 3 stores sklearn-API models (LGBMClassifier) with skops, so serving needs scikit-learn
+# and skops too; serve and train pin the same versions so a model reads back as it was written
+serve = ["mlflow-skinny==3.17.2", "lightgbm==4.6.0", "scikit-learn==1.9.1", "skops==0.16.0", "pandas>=2.2",
+         "clickhouse-connect>=0.8"]
 train = [
     "mlflow==3.17.2",
     "lightgbm==4.6.0",
     "mlforecast==1.0.31",
-    "scikit-learn>=1.5",
+    "scikit-learn==1.9.1",
+    "skops==0.16.0",
     "pandas>=2.2",
     "clickhouse-connect>=0.8",
 ]

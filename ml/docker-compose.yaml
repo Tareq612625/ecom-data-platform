@@ -9,6 +9,10 @@ services:
     build: ./mlflow
     image: ecom-mlflow:3.17.2
     hostname: mlflow
+    environment:
+      # MLflow 3's background job runner starts extra Python processes (~100 MB each) and gets the
+      # container killed at its memory limit; models here are trained by Airflow, not by MLflow jobs
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
     command:
       - mlflow
       - server
@@ -17,6 +21,8 @@ services:
       - --backend-store-uri=sqlite:////mlflow/mlflow.db
       - --artifacts-destination=/mlflow/artifacts
       - --serve-artifacts
+      # one worker: the default 4 each load MLflow (~190 MB) and blow the 768 MB limit
+      - --workers=1
       - --allowed-hosts=mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1:5000
     ports:
       - "5000:5000"

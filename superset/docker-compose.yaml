@@ -27,6 +27,7 @@ services:
       timeout: 5s
       retries: 40
       start_period: 60s
+    restart: unless-stopped  # come back after Docker restarts, like the other services
 
   # one-shot: ClickHouse connection, datasets, charts and both dashboards (rebuilds them each run)
   superset-provision:

@@ -184,6 +184,7 @@ class OrderCtx:
     after_delivery: str | None = None
     return_id: int | None = None
     return_line: Line | None = None
+    coupon_discount: Decimal = Decimal(0)  # order-level; lines carry only campaign discounts
     skip_refund: bool = False
 
     @property
@@ -356,7 +357,7 @@ class StoreEngine:
         }, now)
 
         ctx = OrderCtx(order_id, order_number, customer.customer_id, address.division, method, "placed",
-                       total, lines, payment_id)
+                       total, lines, payment_id, coupon_discount=coupon_discount)
         sink.insert("order_status_history", {
             "history_id": self.ids.next("order_status_history"), "order_id": order_id, "from_status": None,
             "to_status": "placed", "actor": "customer", "changed_at": now,
@@ -614,7 +615,10 @@ class StoreEngine:
 
     def _refund_return(self, sink: Sink, ctx: OrderCtx, now: datetime) -> None:
         line = ctx.return_line or ctx.lines[0]
-        amount = line.line_total
+        # what the customer paid for the line: its price minus its share of the order's coupon
+        goods = sum((x.line_total for x in ctx.lines), Decimal(0))
+        coupon_share = ctx.coupon_discount * line.line_total / goods if goods else Decimal(0)
+        amount = min(money(line.line_total - coupon_share), ctx.total)
         if self._chaos("DQ-010"):
             amount = money(ctx.total * Decimal("1.5"))
             self._truth(sink, "DQ-010", f"order:{ctx.order_id}", ctx.order_id, amount - ctx.total,

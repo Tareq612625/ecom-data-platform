@@ -61,6 +61,8 @@ services:
     profiles: ["stream"]
     image: ecom-storefront:1.0
     command: ["run"]
+    # group 0 = Airflow's group: both write ../data (partner files here, the lake from Airflow)
+    user: "10001:0"
     environment:
       <<: *store-env
       ORDERS_PER_MINUTE: ${SIM_ORDERS_PER_MINUTE:-6}

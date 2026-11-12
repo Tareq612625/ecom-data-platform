@@ -1,7 +1,9 @@
 # Training image, run by Airflow DockerOperator: python -m ecom_ml <forecast|train-rto|promote-rto>
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
+    GIT_PYTHON_REFRESH=quiet
+# GIT_PYTHON_REFRESH: MLflow probes for git (to tag runs with a commit); the image has none, which is fine
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

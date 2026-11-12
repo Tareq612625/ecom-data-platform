@@ -83,6 +83,17 @@ def test_one_capture_per_order_unless_double_charged(history):
     assert doubled == history["truth_orders"]["DQ-002"]
 
 
+def test_refunds_never_exceed_the_payment_unless_injected(history):
+    """A return refunds what the customer paid for the line: its price minus its coupon share."""
+    refunded = defaultdict(Decimal)
+    for r in history["rows"]["refunds"]:
+        if r["status"] == "completed":
+            refunded[r["payment_id"]] += r["amount"]
+    payments = {p["payment_id"]: p for p in history["rows"]["payments"]}
+    over = {payments[pid]["order_id"] for pid, amount in refunded.items() if amount > payments[pid]["amount"]}
+    assert over == history["truth_orders"]["DQ-010"]
+
+
 def test_delivered_prepaid_orders_were_paid_unless_injected(history):
     paid = {p["order_id"] for p in history["rows"]["payments"] if p["captured_at"] is not None}
     delivered_unpaid = {o["order_id"] for o in history["rows"]["orders"]

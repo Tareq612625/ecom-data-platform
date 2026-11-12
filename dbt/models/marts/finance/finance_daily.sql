@@ -54,8 +54,10 @@ keys as (
 )
 
 select
-    k.date_key as date_key,
-    k.payment_method as payment_method,
+    -- the keys come partly from nullable timestamps (captured_at, refunded_at): ClickHouse won't
+    -- sort a MergeTree by nullable columns, so make them non-nullable (they're never NULL here)
+    ifNull(k.date_key, 0) as date_key,
+    ifNull(k.payment_method, 'unknown') as payment_method,
     ifNull(s.orders, 0) as orders,
     ifNull(s.gross_sales, 0) as gross_sales,
     ifNull(s.discounts, 0) as discounts,

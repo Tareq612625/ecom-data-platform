@@ -27,8 +27,12 @@ with DAG(
 ) as dag:
 
     @task
-    def hour_window(logical_date=None) -> dict:
-        end = logical_date.in_timezone("UTC").replace(minute=0, second=0, microsecond=0)
+    def hour_window(logical_date=None, dag_run=None) -> dict:
+        import pendulum
+
+        # a manual run has no logical date in Airflow 3: use the time the run was due instead
+        due = pendulum.instance(logical_date or dag_run.run_after).in_timezone("UTC")
+        end = due.replace(minute=0, second=0, microsecond=0)
         return {"start": (end - timedelta(hours=1)).naive().isoformat(), "end": end.naive().isoformat()}
 
     @task(pool="oltp_read", map_index_template="{{ table_name }}")
