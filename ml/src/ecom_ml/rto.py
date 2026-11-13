@@ -67,12 +67,16 @@ def train(model_name: str) -> dict[str, Any]:
         raise ValueError(f"not enough labelled COD orders yet ({len(y)} rows, {int(y.sum())} refusals)")
     cutoff = np.quantile(placed.astype("int64"), 0.8)  # train on the past, test on the most recent 20 %
     train_mask = placed.astype("int64") <= cutoff
+    # No class weighting: the ranking (AUC) barely changes, but the score stays a real probability.
+    # Ops reads it as "chance this order is refused"; balanced weights pushed every score to ~0.5.
     params = {"n_estimators": 300, "learning_rate": 0.05, "num_leaves": 15, "min_child_samples": 20,
-              "class_weight": "balanced", "verbose": -1}
+              "verbose": -1}
     model = lgb.LGBMClassifier(**params).fit(x[train_mask], y[train_mask])
     scores = model.predict_proba(x[~train_mask])[:, 1]
     auc = float(roc_auc_score(y[~train_mask], scores))
     p_top = precision_at(y[~train_mask], scores)
+    # calibration check: on average the score should match how often orders are really refused
+    mean_score, test_refusal_rate = float(scores.mean()), float(y[~train_mask].mean())
 
     client = MlflowClient()
     try:
@@ -84,7 +88,8 @@ def train(model_name: str) -> dict[str, Any]:
     mlflow.set_experiment("rto_risk")
     with mlflow.start_run() as active:
         mlflow.log_params({**params, "features": ",".join(RTO_FEATURES), "rows": len(y)})
-        mlflow.log_metrics({"auc": auc, "precision_top5": p_top, "refusal_rate": float(y.mean())})
+        mlflow.log_metrics({"auc": auc, "precision_top5": p_top, "refusal_rate": float(y.mean()),
+                            "mean_score": mean_score, "test_refusal_rate": test_refusal_rate})
         info = mlflow.lightgbm.log_model(model, artifact_path="model", registered_model_name=model_name,
                                          signature=infer_signature(x.head(50), scores[:50]))
         version = str(info.registered_model_version)
@@ -92,7 +97,7 @@ def train(model_name: str) -> dict[str, Any]:
     client.set_registered_model_alias(model_name, "challenger", version)
     result = {"version": version, "auc": round(auc, 4), "precision_top5": round(p_top, 4),
               "champion_auc": round(champion_auc, 4) if champion_auc is not None else None, "run_id": run_id,
-              "rows": len(y)}
+              "rows": len(y), "mean_score": round(mean_score, 4), "test_refusal_rate": round(test_refusal_rate, 4)}
     log.info("trained %s v%s: %s", model_name, version, result)
     return result
 

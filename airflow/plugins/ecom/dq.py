@@ -178,8 +178,15 @@ def scorecard(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- stream events
-def p1_violation(message) -> dict[str, Any] | None:
-    """apply_function for the Kafka event trigger: fire only for P1 violations."""
+def p1_violation(*args: Any, **_ignored: Any) -> dict[str, Any] | None:
+    """apply_function for the Kafka event trigger: fire only for P1 violations.
+
+    The Kafka message is the last positional argument. Airflow 3.2 + Kafka provider 3.0 hand an
+    AssetWatcher's trigger its (empty) apply_function_kwargs still serialized, as
+    {'Encoding.VAR': ..., 'Encoding.TYPE': ...}; a strict signature crashed the trigger on every
+    message, and the consumer had already committed it, so every P1 was lost. Ignore extras.
+    """
+    message = args[-1]
     try:
         value = json.loads(message.value())
     except (TypeError, ValueError):
