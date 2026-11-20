@@ -23,7 +23,7 @@ Installed: Airflow **3.2.2**. Feature versions are when Airflow first shipped th
 | **Assets** (data-aware scheduling) | 2.4 → renamed 3.0 | dbt → DQ → recon → ML → reverse ETL chain | DAGs run when their input data is ready, not by guessing times |
 | Conditional asset expressions `&` `\|` | 2.9 | `recon_payments_daily` waits for settlement file **and** finance mart | Precise readiness |
 | Asset event extras (`outlet_events`) | 2.10 | dbt passes row counts and max `_source_ts` downstream | Downstream checks know what changed |
-| **AssetWatcher** (event-driven scheduling) | 3.0 | `dq_triage_realtime` on Kafka `dq.violations.v1`; `ingest_external_reports` on new files | React to events without polling schedules |
+| **AssetWatcher** (event-driven scheduling) | 3.0 | `dq_triage_realtime` on Kafka `dq.violations.v1` | React to events without polling schedules |
 | **Dynamic task mapping** (`expand`, mapped task groups) | 2.3 / 2.5 | one task per DQ rule, per table in recon, per region in forecasting | Config-driven, scales with rule count |
 | TaskGroups | 2.0 | dbt models (via Cosmos), recon steps | Readable graphs |
 | **Setup / teardown** tasks | 2.7 | WAP staging tables, temp extracts | Clean-up runs even when the work fails |
@@ -61,10 +61,10 @@ written.
 | | `cdc_health_check` | every 5 min | checks connector/task status via Connect REST, restarts failed tasks (max 3), pages after that | short_circuit, notifier, retries with backoff |
 | Source | `seed_ecom_history` | manual | loads 180 days of history, then enables CDC; refuses if CDC is already on | params, branch, **HITL approval** before destructive steps |
 | | `run_scenario` | manual | sends a scenario (normal, campaign_11_11, bkash_outage, courier_delay, dq_chaos) to the simulator | params form, Kafka `ProduceToTopicOperator` |
-| | `ingest_external_reports` | new file in `data/landing/` | loads gateway settlement and courier remittance files into `ext.*` | **AssetWatcher**, deferrable, emits assets |
+| | `ingest_external_reports` | every 30 min | loads new gateway settlement and courier remittance files into `ext.*`, 50 files per mapped task | **dynamic mapping** over batches, emits assets |
 | Transform | `dbt_build_core` | every 15 min | builds and tests silver→gold models | Cosmos task groups, emits one asset per mart, pool `clickhouse_heavy` |
 | | `dbt_build_finance_wap` | daily 02:00 BDT | builds finance marts in `gold_staging`, audits, swaps in | **setup/teardown**, short_circuit gate, `EXCHANGE TABLES` |
-| Quality | `dq_warehouse_checks` | assets: gold marts refreshed | runs every warehouse rule from `include/dq_rules/*.yml` | **dynamic mapping**, common.sql checks |
+| Quality | `dq_warehouse_checks` | assets: gold marts refreshed | runs every warehouse rule from `include/dq_rules/*.yml`; param `full_history` sweeps windowed rules over all rows | **dynamic mapping**, params |
 | | `dq_triage_realtime` | Kafka `dq.violations.v1` (P1) | opens an exception, gathers evidence, asks finance/ops what to do | **AssetWatcher**, **HITL branch** |
 | Recon | `recon_completeness_hourly` | hourly + 15 min grace | SQL Server vs silver counts and sums per table per hour; Kafka offset continuity | mapping over tables, pool `oltp_read` |
 | | `recon_payments_daily` | settlement asset **and** finance asset; banking days | three-way match orders ↔ payments ↔ gateway settlement | conditional assets, **custom timetable**, HITL for unmatched |
@@ -172,7 +172,8 @@ airflow/
 | Concurrency | `max_active_runs=1` for anything that writes; pools for shared systems |
 | Pools | `oltp_read` 4 · `oltp_write` 2 · `clickhouse_heavy` 3 · `ml_training` 1 · `external_api` 2 |
 | Priority | DQ P1 and recon `priority_weight=10`; reports 5; maintenance 1 |
-| Parsing | No heavy imports or I/O at top level (lesson from the 30 s parse timeout in June) |
+| Parsing | No heavy imports or I/O at top level (lesson from the 30 s parse timeout in June). `common.messaging`'s `MessageQueueTrigger` scans every installed provider on import (10 s per parse here): use the Kafka provider's `AwaitMessageTrigger` directly |
+| Plugin code | LocalExecutor tasks fork from the scheduler, which imported `plugins/` when it started: after changing `plugins/ecom`, restart the scheduler and the triggerer, or tasks keep running the old code |
 | Ownership | `owner`, `tags=[domain, tier]`, `doc_md` on every DAG |
 | Connections | From environment / secrets backend, never in code |
 | Notifications | `on_failure_callback` → Telegram notifier; P1 DQ also opens an exception |
@@ -251,14 +252,15 @@ s >> build() >> audit() >> publish() >> drop_staging().as_teardown(setups=s)
 
 ```python
 from airflow.sdk import DAG, Asset, AssetWatcher
-# Phase 0 confirms these two import paths for the installed provider versions:
-from airflow.providers.common.messaging.triggers.msg_queue import MessageQueueTrigger
+from airflow.providers.apache.kafka.triggers.await_message import AwaitMessageTrigger
 from airflow.providers.standard.operators.hitl import HITLBranchOperator
 
-violations = Asset(
-    "kafka.dq_violations_p1",
-    watchers=[AssetWatcher(name="dq_p1", trigger=MessageQueueTrigger(...))],  # Kafka topic dq.violations.v1
-)
+# poll_interval=0: the provider sleeps poll_interval after *every* non-matching message, so the
+# default 5 s let a burst of P2/P3 violations delay the next P1 by minutes. An idle topic still
+# waits poll_timeout inside poll().
+trigger = AwaitMessageTrigger(topics=["dq.violations.v1"], apply_function="ecom.dq.p1_violation",
+                              poll_timeout=1, poll_interval=0)
+violations = Asset("kafka.dq_violations_p1", watchers=[AssetWatcher(name="dq_p1", trigger=trigger)])
 
 with DAG(dag_id="dq_triage_realtime", schedule=[violations], catchup=False, tags=["quality", "tier1"]):
     # open_exception >> collect_evidence >> decide >> [refund_duplicate, mark_false_positive, escalate]

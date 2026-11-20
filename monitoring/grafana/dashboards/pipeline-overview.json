@@ -42,7 +42,7 @@
       "title": "Consumer lag by group (messages)",
       "gridPos": {"x": 0, "y": 9, "w": 12, "h": 8},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "targets": [{"refId": "A", "expr": "sum by (consumergroup) (kafka_consumergroup_lag)", "legendFormat": "{{consumergroup}}"}]
+      "targets": [{"refId": "A", "expr": "sum by (consumergroup) (kafka_consumergroup_lag_sum)", "legendFormat": "{{consumergroup}}"}]
     },
     {
       "id": 4,

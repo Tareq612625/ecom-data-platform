@@ -19,7 +19,8 @@ grafana:
     userKey: admin-user
     passwordKey: admin-password
   env:
-    GF_PLUGINS_PREINSTALL: grafana-clickhouse-datasource@4.23.2
+    # installed before start-up, so the provisioned ClickHouse datasource finds its plugin
+    GF_PLUGINS_PREINSTALL_SYNC: grafana-clickhouse-datasource@4.23.2
     GF_USERS_ALLOW_SIGN_UP: "false"
   envValueFrom:
     CLICKHOUSE_BI_PASSWORD:

@@ -32,6 +32,17 @@ def money(value: Decimal | float | int | str) -> Decimal:
     return Decimal(str(value)).quantize(CENT, ROUND_HALF_UP)
 
 
+SERIAL_REFUSER_SHARE = 0.07
+
+
+def serial_refuser(customer_id: int) -> bool:
+    """Hidden, fixed trait: about 7 % of customers habitually refuse COD parcels.
+
+    Derived from the id (multiplicative hash), not stored, so it survives simulator restarts and
+    is the same for history seeding and live trading without a schema change."""
+    return (customer_id * 2654435761) % 2**32 < SERIAL_REFUSER_SHARE * 2**32
+
+
 # --------------------------------------------------------------------------- world model
 @dataclass
 class Customer:
@@ -362,7 +373,8 @@ class StoreEngine:
             "history_id": self.ids.next("order_status_history"), "order_id": order_id, "from_status": None,
             "to_status": "placed", "actor": "customer", "changed_at": now,
         }, now)
-        ctx.refuses = method == "cod" and self.rng.random() < self._refusal_risk(customer, total, address, now)
+        ctx.refuses = method == "cod" and self.rng.random() < self._refusal_risk(
+            customer, total, address, now, coupon_used=coupon_discount > 0)
         customer.orders += 1
         if ctx.prepaid:
             self._status(sink, ctx, "payment_pending", now)
@@ -381,16 +393,27 @@ class StoreEngine:
         raw = subtotal * coupon.value / 100 if coupon.discount_type == "pct" else coupon.value
         return coupon, money(min(raw, subtotal * Decimal("0.3")))
 
-    def _refusal_risk(self, customer: Customer, total: Decimal, address: Address, now: datetime) -> float:
-        """Hidden truth behind COD refusals; the RTO model (P7) tries to learn it."""
+    def _refusal_risk(self, customer: Customer, total: Decimal, address: Address, now: datetime,
+                      coupon_used: bool = False) -> float:
+        """Hidden truth behind COD refusals; the RTO model (P7) tries to learn it.
+
+        Every input is something the model can see (or learn from history): order value, first
+        order, account age, phone verification, division, hour, coupon, and the customer's own
+        habit. The habit matters most, as in real Bangladeshi COD: a few customers (fake or prank
+        orders, "order now, decide at the door") refuse again and again, which the model sees as
+        past_rto_rate once they have history.
+        """
         local_hour = (now + timedelta(hours=6)).hour
-        risk = 0.05
-        risk += 0.08 if customer.orders == 0 else 0.0
+        risk = 0.03
+        risk += 0.10 if customer.orders == 0 else 0.0
         risk += 0.06 if total > 5000 else 0.0
-        risk += 0.05 if not customer.phone_verified else 0.0
-        risk += -0.02 if address.division == "Dhaka" else 0.03
-        risk += 0.04 if local_hour < 6 else 0.0
-        return max(0.01, risk)
+        risk += 0.08 if not customer.phone_verified else 0.0
+        risk += -0.02 if address.division == "Dhaka" else 0.04
+        risk += 0.05 if local_hour < 6 else 0.0
+        risk += 0.05 if (now - customer.signup_at) < timedelta(days=3) else 0.0
+        risk += 0.03 if coupon_used else 0.0
+        risk += 0.40 if serial_refuser(customer.customer_id) else 0.0
+        return min(0.95, max(0.01, risk))
 
     # ---------------------------------------------------------------- lifecycle
     def advance(self, sink: Sink, ctx: OrderCtx, now: datetime) -> float | None:

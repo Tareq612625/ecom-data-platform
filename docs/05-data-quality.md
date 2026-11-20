@@ -48,10 +48,10 @@ day. **P3** = hygiene, tracked on the scorecard.
 
 | ID | Issue | Detected in | Rule (short) | Sev | Action |
 |---|---|---|---|---|---|
-| DQ-001 | Duplicate order submit | source + warehouse | unique `idempotency_key`; plus same customer, same cart hash, 2 orders within 2 min | P2 | flag, ops review |
+| DQ-001 | Duplicate order submit | source + warehouse | unique `idempotency_key`; plus same customer, same **subtotal** (cart value before discounts), 2 orders within 2 min | P2 | flag, ops review |
 | DQ-002 | **Duplicate payment capture** | stream + warehouse | more than one `captured` payment per order, or one `gateway_txn_id` seen twice | P1 | alert, **HITL refund** |
 | DQ-003 | **Missing transaction** (gateway has it, we don't) | reconciliation | settlement line with no matching payment | P1 | exception; HITL: attach to order or refund |
-| DQ-004 | **Delivered but never paid** (prepaid) | stream + warehouse | shipment `delivered` while payment not `captured` | P1 | alert, hold seller payout |
+| DQ-004 | **Delivered but never paid** (prepaid) | stream + warehouse | order was ever `delivered` (status history, so later return/refund does not hide it) while payment never `captured` | P1 | alert, hold seller payout |
 | DQ-005 | **COD delivered, cash not remitted** | reconciliation | delivered COD parcel with no remittance line after 7 days | P1 | finance alert, courier dispute |
 | DQ-006 | Cancelled after payment, not refunded | stream + warehouse | order `cancelled`, payment `captured`, no refund after 24 h | P1 | HITL refund |
 | DQ-007 | Illegal status change | stream | transition not in the [state machine](02-data-model.md#5-order-state-machine), e.g. `delivered → placed` | P2 | quarantine from gold metrics |
@@ -87,6 +87,22 @@ needs no DAG change.
   money_at_risk: "sum(captured_bdt) - any(order_total)"
   actions: [alert, open_exception, hitl_refund]
 ```
+
+**Windowed rules.** A rule that only needs recent rows declares `lookback_days` and filters on
+the `{since:DateTime}` query parameter (DQ-001 and DQ-007: 7 days, DQ-017: 1 day):
+
+```yaml
+  lookback_days: 7
+  sql: |
+    ... WHERE b.placed_at >= {since:DateTime}
+```
+
+A finding that leaves the window has aged out, not been fixed, so a windowed run never
+auto-resolves. Trigger `dq_warehouse_checks` with **`full_history = true`** to check every row:
+once after the first seed (60 days of history), and whenever old findings should be re-checked;
+that run resolves what has really cleared. Rules without `lookback_days` always see everything
+and auto-resolve as before. Grace periods (DQ-006 waits 4 days for a refund, DQ-012 15 minutes)
+are part of the rule, not a lookback.
 
 ## 4. Reconciliation
 
@@ -201,3 +217,13 @@ the ground truth in its own log. Acceptance tests compare:
 | Speed | stream-detected P1 in < 1 min; recon-detected by the next morning |
 | Precision | false positives < 2 % of exceptions in a normal run |
 | Money | money-at-risk total equals the injected amount ± 0.01 BDT |
+
+Measured against `sim.ground_truth` on the local store (60-day seed plus a week of live trading,
+full-history run):
+
+| Rule | Injected | Found | Notes |
+|---|---|---|---|
+| DQ-001 duplicate submit | 103 | 103 | matching the *total* found 69: the coupon is spent by the first order |
+| DQ-004 delivered, never paid | 31 | 31 | 4 had been returned and refunded (money never received, then paid out); the current-status filter missed them |
+| DQ-006 cancelled, not refunded | 21 | 19 | the other 2 are inside the 4-day refund grace period |
+| DQ-007 illegal status change | (none) | 31 | all `payment_pending → confirmed`: the DQ-004 injections themselves |

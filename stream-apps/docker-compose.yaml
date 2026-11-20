@@ -28,6 +28,7 @@ services:
       context: ..
       dockerfile: stream-apps/Dockerfile
     command: ["integrity-monitor"]
+    mem_limit: 384m  # per-order state in RocksDB; at 256m it was OOM-killed catching up a backlog
   gateway-health:
     <<: *app
     command: ["gateway-health"]

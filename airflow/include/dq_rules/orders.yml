@@ -6,29 +6,34 @@
   severity: P2
   owner: operations
   layer: warehouse
-  description: Same customer and amount, two orders within 2 minutes (double click or client retry).
+  lookback_days: 7  # windowed: run with full_history=true to sweep everything
+  description: >-
+    Same customer and cart value (subtotal), two orders within 2 minutes (double click or client
+    retry). Compares the subtotal, not the total: a single-use coupon is spent by the first order,
+    so the duplicate usually costs more; matching totals missed a third of real double submits.
   sql: |
     SELECT toString(b.order_id) AS ref, b.order_id AS order_id, toFloat64(b.total_amount) AS amount,
-           concat('same amount as order ', toString(a.order_id), ' placed seconds earlier') AS detail
+           concat('same cart as order ', toString(a.order_id), ' placed seconds earlier') AS detail
     FROM silver.orders AS a FINAL
     INNER JOIN silver.orders AS b FINAL ON b.customer_id = a.customer_id
     WHERE b.order_id > a.order_id
-      AND a.total_amount = b.total_amount
+      AND a.subtotal = b.subtotal
       AND abs(dateDiff('second', a.placed_at, b.placed_at)) <= 120
       AND a._is_deleted = 0 AND b._is_deleted = 0
-      AND b.placed_at >= now() - INTERVAL 7 DAY
+      AND b.placed_at >= {since:DateTime}
 
 - id: DQ-007
   name: illegal_status_change
   severity: P2
   owner: engineering
   layer: warehouse
+  lookback_days: 7  # windowed: run with full_history=true to sweep everything
   description: Order status changed along a path the state machine does not allow (also checked in-stream).
   sql: |
     SELECT toString(history_id) AS ref, order_id, 0.0 AS amount,
            concat(ifNull(from_status, 'none'), ' -> ', to_status) AS detail
     FROM silver.order_status_history FINAL
-    WHERE _is_deleted = 0 AND changed_at >= now() - INTERVAL 7 DAY
+    WHERE _is_deleted = 0 AND changed_at >= {since:DateTime}
       AND (ifNull(from_status, ''), to_status) NOT IN (
         ('', 'placed'),
         ('placed', 'payment_pending'), ('placed', 'confirmed'), ('placed', 'cancelled'),

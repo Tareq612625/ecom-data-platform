@@ -4,7 +4,9 @@ groups:
   - name: pipeline
     rules:
       - alert: ConsumerLagHigh
-        expr: sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"connect-.*|stream-apps\\..*"}) > 5000
+        # _sum (per group and topic): the per-partition kafka_consumergroup_lag series came back
+        # empty from kafka-exporter here, so this alert and the Grafana lag panel never had data
+        expr: sum by (consumergroup) (kafka_consumergroup_lag_sum{consumergroup=~"connect-.*|stream-apps\\..*"}) > 5000
         for: 5m
         labels: {severity: P2}
         annotations:

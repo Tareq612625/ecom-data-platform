@@ -39,7 +39,7 @@ the first run:
 ```bash
 docker compose --profile apps up -d --build   # stream apps (real-time DQ, alerts, enrichment, RTO scoring)
 docker compose --profile ml up -d --build     # MLflow + the image the ML DAGs run
-docker compose --profile ops up -d            # Prometheus, Grafana, Kafka UI
+docker compose --profile ops up -d            # Prometheus, Grafana, Kafka UI, Kafka exporter
 ```
 
 Or set `COMPOSE_PROFILES=core,stream,apps,ml,ops` in `.env`.
@@ -50,6 +50,8 @@ Then in Airflow (http://localhost:8080, `admin` / `admin`):
    60 days of history (~18k orders), turns on CDC and registers the Debezium connector. The
    history then streams into ClickHouse and the simulator starts trading (~6 orders/min).
 2. Unpause **`cdc_health_check`** (restarts failed connectors every 5 minutes).
+   Once the history has arrived, trigger **`dq_warehouse_checks`** with `full_history = true`:
+   its windowed rules (duplicate orders, illegal status changes) otherwise only check the last 7 days.
 3. Try a scenario with **`run_scenario`**: `campaign_11_11`, `bkash_outage`, `courier_delay`, `dq_chaos`.
 4. Unpause the rest as you need them:
 
@@ -110,3 +112,7 @@ docker compose run --rm --no-deps --entrypoint bash airflow-scheduler -c "pip in
 `storefront/src/storefront/schema.py` is the single source of truth for the 27 store tables;
 `generate` rewrites the SQL Server DDL, the ClickHouse bronze/silver DDL and both connector
 configs from it. CI fails if they're out of date.
+
+After changing `airflow/plugins/ecom`, restart `airflow-scheduler` and `airflow-triggerer`: tasks
+fork from the scheduler, which imported the plugins when it started, so they would keep the old
+code. DAG files and `include/` are re-read on their own.

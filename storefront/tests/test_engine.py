@@ -148,3 +148,20 @@ def test_history_is_reproducible():
         return {t: len(v) for t, v in sink.rows.items()}
 
     assert run() == run()
+
+
+def test_serial_refusers_are_a_fixed_small_share():
+    from storefront.engine import SERIAL_REFUSER_SHARE, serial_refuser
+
+    share = sum(serial_refuser(i) for i in range(1, 50_001)) / 50_000
+    assert abs(share - SERIAL_REFUSER_SHARE) < 0.005
+    assert [serial_refuser(i) for i in range(1, 200)] == [serial_refuser(i) for i in range(1, 200)]
+
+
+def test_serial_refusers_refuse_cod_far_more_often(history):
+    from storefront.engine import serial_refuser
+
+    cod = [o for o in history["rows"]["orders"] if o["payment_method"] == "cod" and o["status"] in ("rto", "delivered")]
+    rate = {flag: [o["status"] == "rto" for o in cod if serial_refuser(o["customer_id"]) == flag]
+            for flag in (True, False)}
+    assert sum(rate[True]) / len(rate[True]) > 3 * sum(rate[False]) / len(rate[False])

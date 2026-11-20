@@ -67,6 +67,13 @@ All apps use Quix Streams: Kafka consumer groups, state kept in RocksDB with a c
 `processing_guarantee="exactly-once"` (Kafka transactions). Each app is one container and scales up
 to the input topic's partition count.
 
+Every checkpoint (`commit_interval`, 10 s, env `COMMIT_INTERVAL_SECONDS`) is one Kafka transaction.
+The consumer session timeout is 120 s and the transaction timeout 180 s (librdkafka defaults: 45 s
+and 60 s). On a laptop under memory pressure the broker stalls for ~45 s at a time; with the
+defaults each stall fenced the producer (`_FENCED: Producer attempted an operation with an old
+epoch`) and crashed the app, 5 to 11 times a day per app. If an app restarts often anyway, look at
+memory first (§7 of [operations](07-operations.md#7-capacity-notes-local)).
+
 ```mermaid
 flowchart LR
   subgraph IN["Input topics"]
@@ -124,8 +131,8 @@ flowchart LR
 | `stock-guard` | per SKU × warehouse | `reserved > on_hand` (DQ-013) or days-of-cover < 2 for a trending SKU | `dq.violations.v1`, `alerts.v1` |
 | `review-enricher` | none | language (bn / en / Banglish), sentiment, aspects (delivery, quality, authenticity, size, packaging, price); 1–2★ spike per product → alert | `enriched.review_sentiment.v1` |
 | `trending-detector` | per SKU: hopping 15-min window, 1-min step; hourly baseline (EWMA) | score = views + 3×carts + 10×orders; trending when score > 3× baseline and above a volume floor | `enriched.trending_products.v1` |
-| `rto-scorer` | latest approved model | for each new COD order: features from order + customer history (ClickHouse lookup, cached) → probability | `enriched.order_risk.v1` |
-| `alert-router` | per alert key: last sent time | dedupe, throttle (one per key per 15 min), route by severity | Telegram / Slack, `bronze.alert_log` |
+| `rto-scorer` | latest approved model | for each new COD order: features from order + customer history (ClickHouse lookup without `FINAL`, cached 10 min) → probability | `enriched.order_risk.v1` |
+| `alert-router` | per alert key: last sent time | dedupe, throttle (one per key per 15 min), route by severity | Telegram / Slack, `bronze.alerts` |
 
 ## 4. Guarantees
 

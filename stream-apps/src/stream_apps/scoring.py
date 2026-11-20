@@ -72,12 +72,18 @@ class RiskScorer:
 
     def _customer(self, customer_id: int, order_id: int) -> dict[str, Any]:
         def load():
+            # silver.orders is sorted by order_id, so FINAL + a customer filter merged the whole table
+            # (14 s per new customer under load). Counting distinct order ids over all row versions
+            # gives the same answer without FINAL: an order counts once, and 'rto' is terminal.
             rows = self._ch().query(
-                "SELECT c.phone_verified, c.signup_at, "
-                "  (SELECT count() FROM silver.orders FINAL WHERE customer_id = {c:Int64} AND order_id < {o:Int64}), "
-                "  (SELECT countIf(status = 'rto') FROM silver.orders FINAL WHERE customer_id = {c:Int64} "
-                "     AND order_id < {o:Int64}) "
-                "FROM silver.customers AS c FINAL WHERE c.customer_id = {c:Int64}",
+                "SELECT c.phone_verified, c.signup_at, h.past, h.rto "
+                "FROM silver.customers AS c FINAL "
+                "LEFT JOIN (SELECT customer_id, uniqExact(order_id) AS past, "
+                "                  uniqExactIf(order_id, status = 'rto') AS rto "
+                "           FROM silver.orders WHERE customer_id = {c:Int64} AND order_id < {o:Int64} "
+                "           GROUP BY customer_id) AS h ON h.customer_id = c.customer_id "
+                "WHERE c.customer_id = {c:Int64} "
+                "SETTINGS join_use_nulls = 0",
                 parameters={"c": customer_id, "o": order_id}).result_rows
             if not rows:
                 return {"past_orders": 0, "past_rto": 0, "phone_verified": False, "signup_at": None}

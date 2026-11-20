@@ -86,7 +86,7 @@ spec:
   - name: pipeline
     rules:
     - alert: ConsumerLagHigh
-      expr: sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"connect-.*|stream-apps\\..*"}) > 5000
+      expr: sum by (consumergroup) (kafka_consumergroup_lag_sum{consumergroup=~"connect-.*|stream-apps\\..*"}) > 5000
       for: 5m
       labels:
         severity: P2

@@ -11,16 +11,23 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from airflow.providers.apache.kafka.triggers.msg_queue import KafkaMessageQueueTrigger
+from airflow.providers.apache.kafka.triggers.await_message import AwaitMessageTrigger
 from airflow.providers.standard.operators.hitl import HITLBranchOperator
 from airflow.sdk import DAG, Asset, AssetWatcher, task
 
 from ecom.defaults import START, default_args
 
-trigger = KafkaMessageQueueTrigger(
+# AwaitMessageTrigger directly, not KafkaMessageQueueTrigger: the common.messaging wrapper scans every
+# installed provider on import (10 s per parse on this machine, every two minutes).
+# poll_interval=0: the provider sleeps poll_interval after *every* non-matching message, so with the
+# default 5 s a burst of P2/P3 violations delayed the next P1 by minutes. An idle topic still waits
+# poll_timeout inside poll(), so this does not spin.
+trigger = AwaitMessageTrigger(
     topics=["dq.violations.v1"],
     kafka_config_id="kafka_default",
     apply_function="ecom.dq.p1_violation",
+    poll_timeout=1,
+    poll_interval=0,
 )
 P1_VIOLATIONS = Asset("kafka.dq_violations_p1", watchers=[AssetWatcher(name="dq_p1_violations", trigger=trigger)])
 

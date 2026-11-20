@@ -30,7 +30,18 @@ def new_files(client, landing: Path = LANDING) -> list[dict[str, str]]:
     return files
 
 
-def load_file(client, path: str, kind: str) -> int:
+TABLES = {"settlements": ("gateway_settlements", SETTLEMENT_COLUMNS),
+          "remittances": ("courier_remittances", REMITTANCE_COLUMNS)}
+BATCH_SIZE = 50  # files per mapped task
+
+
+def batches(files: list[dict[str, str]], size: int = BATCH_SIZE) -> list[list[dict[str, str]]]:
+    """Group new files into mapped-task batches. One task per file cost more in task start-up than in
+    loading (a fresh seed lands ~90 days x 6 partners = 500+ small files)."""
+    return [files[i:i + size] for i in range(0, len(files), size)]
+
+
+def parse_file(path: str, kind: str) -> list[list[Any]]:
     from datetime import date, datetime
 
     file = Path(path)
@@ -38,18 +49,35 @@ def load_file(client, path: str, kind: str) -> int:
     with file.open(encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
     if kind == "settlements":
-        data = [[partner, date.fromisoformat(r["settlement_date"]), r["gateway_txn_id"], r["order_ref"], r["type"],
+        return [[partner, date.fromisoformat(r["settlement_date"]), r["gateway_txn_id"], r["order_ref"], r["type"],
                  bdt(r["amount"]), bdt(r["fee"]), bdt(r["net_amount"]), datetime.fromisoformat(r["occurred_at"]),
                  str(file)] for r in rows]
-        table, columns = "gateway_settlements", SETTLEMENT_COLUMNS
-    else:
-        data = [[partner, date.fromisoformat(r["remittance_date"]), r["tracking_no"], bdt(r["cod_amount"]),
-                 bdt(r["remitted_amount"]), datetime.fromisoformat(r["delivered_at"]), str(file)] for r in rows]
-        table, columns = "courier_remittances", REMITTANCE_COLUMNS
-    if data:
-        client.insert(table, data, column_names=columns, database="ext")
-    client.insert("loaded_files", [[str(file), kind, len(data)]], column_names=["path", "kind", "rows"], database="ext")
-    return len(data)
+    return [[partner, date.fromisoformat(r["remittance_date"]), r["tracking_no"], bdt(r["cod_amount"]),
+             bdt(r["remitted_amount"]), datetime.fromisoformat(r["delivered_at"]), str(file)] for r in rows]
+
+
+def load_files(client, files: list[dict[str, str]]) -> int:
+    """Load a batch of partner files: one insert per target table, then mark the files loaded.
+
+    The files are marked after their rows are in, so a failed batch is retried whole; the target
+    tables are ReplacingMergeTree on the partner's own keys, so a retry does not double-count."""
+    data: dict[str, list[list[Any]]] = {kind: [] for kind in TABLES}
+    loaded = []
+    for f in files:
+        rows = parse_file(f["path"], f["kind"])
+        data[f["kind"]].extend(rows)
+        loaded.append([str(f["path"]), f["kind"], len(rows)])
+    for kind, rows in data.items():
+        if rows:
+            table, columns = TABLES[kind]
+            client.insert(table, rows, column_names=columns, database="ext")
+    if loaded:
+        client.insert("loaded_files", loaded, column_names=["path", "kind", "rows"], database="ext")
+    return sum(row[2] for row in loaded)
+
+
+def load_file(client, path: str, kind: str) -> int:
+    return load_files(client, [{"path": path, "kind": kind}])
 
 
 # --------------------------------------------------------------------------- payments: three-way match

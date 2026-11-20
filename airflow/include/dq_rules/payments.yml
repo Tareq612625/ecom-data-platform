@@ -36,12 +36,18 @@
   severity: P1
   owner: finance
   layer: warehouse
-  description: Prepaid order delivered while its payment was never captured (goods given away).
+  description: >-
+    Prepaid order delivered while its payment was never captured (goods given away). "Was delivered"
+    comes from the status history, not the current status: a delivered order that is later returned
+    and refunded is worse (the store refunded money it never received) and must not drop out.
   sql: |
     SELECT toString(o.order_id) AS ref, o.order_id AS order_id, toFloat64(o.total_amount) AS amount,
-           concat('delivered, ', o.payment_method, ' payment never captured') AS detail
+           concat(if(o.status = 'delivered', 'delivered', concat('delivered, now ', o.status)), ', ',
+                  o.payment_method, ' payment never captured') AS detail
     FROM silver.orders AS o FINAL
-    WHERE o._is_deleted = 0 AND o.status = 'delivered' AND o.payment_method != 'cod'
+    WHERE o._is_deleted = 0 AND o.payment_method != 'cod'
+      AND o.order_id IN (
+        SELECT order_id FROM silver.order_status_history FINAL WHERE _is_deleted = 0 AND to_status = 'delivered')
       AND o.order_id NOT IN (
         SELECT order_id FROM silver.payments FINAL WHERE _is_deleted = 0 AND captured_at IS NOT NULL)
 

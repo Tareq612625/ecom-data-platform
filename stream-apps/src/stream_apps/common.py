@@ -15,6 +15,7 @@ SCHEMA_REGISTRY = os.environ.get("SCHEMA_REGISTRY_URL", "http://schema-registry:
 STATE_DIR = os.environ.get("STATE_DIR", "/state")
 METRICS_PORT = int(os.environ.get("METRICS_PORT", "8000"))
 CDC_PREFIX = "cdc.ecom_oltp.dbo."
+COMMIT_INTERVAL = float(os.environ.get("COMMIT_INTERVAL_SECONDS", "10"))
 
 _metrics: dict[str, Any] = {}
 
@@ -46,6 +47,13 @@ def make_app(name: str, offset_reset: str = "earliest"):
         processing_guarantee="exactly-once",
         state_dir=f"{STATE_DIR}/{name}",
         on_processing_error=skip_bad_record,
+        # every checkpoint is a Kafka transaction; 10 s halves the commit load of seven apps
+        commit_interval=COMMIT_INTERVAL,
+        # A laptop under memory pressure stalls the broker for ~45 s at a time. With the librdkafka
+        # defaults (45 s session, 60 s transaction) every stall fenced the producer and crashed the
+        # app (5-11 restarts a day each); these ride a stall out instead.
+        consumer_extra_config={"session.timeout.ms": 120_000, "heartbeat.interval.ms": 10_000},
+        producer_extra_config={"transaction.timeout.ms": 180_000},
     )
 
 

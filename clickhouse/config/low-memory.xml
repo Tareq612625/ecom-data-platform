@@ -6,4 +6,28 @@
     <max_server_memory_usage_to_ram_ratio>0.75</max_server_memory_usage_to_ram_ratio>
     <mark_cache_size>268435456</mark_cache_size>
     <concurrent_threads_soft_limit_num>4</concurrent_threads_soft_limit_num>
+
+    <!-- System log tables. On an idle laptop they were the busiest writers: trace_log alone held
+         13 M rows (420 MB) after a day, and flushing them every few seconds cost steady CPU and
+         memory. Keep query_log (debugging slow queries) for three days; drop the rest. -->
+    <query_log>
+        <database>system</database>
+        <table>query_log</table>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+        <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
+    </query_log>
+    <trace_log remove="1"/>
+    <processors_profile_log remove="1"/>
+    <part_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <query_views_log remove="1"/>
+    <query_metric_log remove="1"/>
+    <query_thread_log remove="1"/>
+    <text_log remove="1"/>
+    <background_schedule_pool_log remove="1"/>
+    <latency_log remove="1"/>
+    <session_log remove="1"/>
+    <opentelemetry_span_log remove="1"/>
+    <asynchronous_insert_log remove="1"/>
 </clickhouse>

@@ -42,11 +42,13 @@
 |---|---|
 | Label | COD order ended as `rto` or `delivery_failed` twice |
 | Features at order time | customer's past RTO rate and order count, first-order flag, order value, items count, division/district, hour, device, address age, coupon use, phone verified |
-| Model | LightGBM classifier with calibrated probabilities |
+| Model | LightGBM classifier, no class weighting (balanced weights pushed every score to ~0.5; unweighted, the mean score matches the real refusal rate) |
 | Serving | `rto-scorer` stream app scores every new COD order in < 1 s; reloads when `ml.model_updates.v1` announces a promoted version |
 | Action | top-risk orders (threshold set from ops call capacity) go to `ops.order_risk_flags` for a confirmation call |
 | Success measure | RTO rate of called vs not-called risky orders (holdout group); precision in the top 5 % |
-| Training-serving consistency | one shared Python package `ecom_features` used by both training and the scorer |
+| Training-serving consistency | one shared module `ecom_ml.features` used by both training and the scorer |
+| Simulated truth | `storefront.engine._refusal_risk`: first order, value > 5,000 BDT, phone not verified, outside Dhaka, night order, account < 3 days old, coupon, and a fixed ~7 % of *serial refusers* (+0.40, from the customer id). The model sees all of it except the serial trait, which it can only learn from `past_rto_rate` |
+| Measured (offline, `simulate_history` + the same training code, test = last 20 %) | 150 days: AUC 0.613 → **0.645**, precision in the top 5 % 0.19 → **0.23** after the serial-refuser habit was added; 60 days: AUC 0.60 → 0.64, precision 0.12 → 0.25. A first order from a serial refuser looks like any first order, which caps the AUC |
 
 ## 5. Review analysis (U9)
 

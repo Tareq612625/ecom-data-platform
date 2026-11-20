@@ -23,7 +23,10 @@ services:
     image: grafana/grafana:13.0.12
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
-      GF_PLUGINS_PREINSTALL: grafana-clickhouse-datasource@4.23.2
+      # Installed before start-up, so the datasource provisioning below finds it. (Async preinstall
+      # raced provisioning: with the default apps installing too, Grafana ran out of memory and
+      # provisioning failed with "cannot allocate memory", leaving no datasources.)
+      GF_PLUGINS_PREINSTALL_SYNC: grafana-clickhouse-datasource@4.23.2
       GF_USERS_ALLOW_SIGN_UP: "false"
       CLICKHOUSE_BI_PASSWORD: ${CLICKHOUSE_BI_PASSWORD:-}
     volumes:
@@ -42,8 +45,10 @@ services:
     mem_limit: 128m
     restart: unless-stopped
 
+  # Also in "core": Airflow resolves this host once at start-up. Started later with "ops", it was
+  # never found (NoStatsLogger) and Airflow sent no metrics until its own restart. 64 MB.
   statsd-exporter:
-    profiles: ["ops"]
+    profiles: ["core", "ops"]
     image: prom/statsd-exporter:v0.31.0
     command: ["--statsd.listen-udp=:9125", "--web.listen-address=:9102"]
     mem_limit: 64m
