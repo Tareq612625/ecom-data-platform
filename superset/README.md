@@ -1,57 +1,38 @@
-# E-commerce Analytics — Apache Superset (+ DuckDB)
+# Dashboards: Apache Superset on ClickHouse
 
-A Superset dashboard over the **parquet star schema** produced by the
-`build_ecom_star_schema` Airflow DAG (`data/star_schema/`).
+Two dashboards over the warehouse, built by the `superset-provision` one-shot (`provision.py`):
 
-**No Trino** — DuckDB runs inside Superset and reads the parquet directly via
-`read_parquet()`. One compose file, reads `../data/star_schema` read-only, works with
-either the flat-file or subdirectory parquet layout.
-
-## Prerequisite
-Run the Airflow DAGs so the parquet exists:
-1. `generate_ecom_orders`     → relational data into SQL Server
-2. `build_ecom_star_schema`   → parquet star schema in `data/star_schema/`
-
-> This machine is memory-constrained — stop the Airflow stack while viewing the dashboard
-> (not needed once the parquet is written):
-> `docker compose -f airflow/docker-compose.yaml stop`
+| Dashboard | Data | Refresh |
+|---|---|---|
+| **E-commerce Analytics** (`/superset/dashboard/ecom-analytics/`) | whole history: orders and GMV from `staging.stg_orders` (live over silver), lines from `gold.fact_order_line` | 5 min |
+| **Live Orders** (`/superset/dashboard/live-orders/`) | today: gold live marts (orders per minute, gateway failures, COD call list, trending, open DQ exceptions) | 10 s |
 
 ## Run it
-From the project root:
+
+Part of the root platform (profile `core`). The dashboards need data in ClickHouse: seed the store
+(`seed_ecom_history`) and let `dbt_build_core` run once. Then:
+
 ```bash
-docker compose -f superset/docker-compose.yaml up -d --build
+docker compose up -d superset superset-provision
 ```
-| Service | Role |
-|---|---|
-| `superset` | BI web app (admin/admin), DuckDB engine bundled |
-| `superset-provision` | one-shot: creates the DuckDB connection, datasets, charts and the **dashboard** |
 
-Once the provision one-shot finishes, open:
-- **http://localhost:8088** (admin / admin) → *Dashboards* → **E-commerce Analytics**
-  (direct: http://localhost:8088/superset/dashboard/ecom-analytics/)
+Open http://localhost:8088 (admin / admin) → *Dashboards*.
 
-DuckDB connection: `duckdb:///:memory:`; datasets are virtual SQL over
-`read_parquet('/data/...')`.
+## Re-provision
 
-## Dashboard contents
-KPI tiles (total revenue, total orders, avg order value) + monthly revenue, revenue by
-category, orders by status, payment methods, delivery status, top-10 customers.
+Each run deletes the dashboards, charts and datasets it owns (matched by name) and rebuilds them,
+so editing `provision.py` and re-running applies the change:
 
-## Re-provision after new data
-Each run deletes the dashboard, charts and datasets it created (matched by name) and
-rebuilds them, so re-running it re-applies `provision.py`:
 ```bash
-docker compose -f superset/docker-compose.yaml up -d superset-provision
+docker compose up -d superset-provision
+docker logs ecom-superset-provision
 ```
+
+A chart whose visualization fails to build falls back to a table, so the dashboard still appears.
 
 ## Troubleshooting
-- **Empty / provision failed** — `docker logs ecom-superset-provision`. The Superset REST API
-  shape can vary across versions. Manual fallback: *Settings → Database Connections → + Database*
-  with URI `duckdb:///:memory:`, then *SQL Lab* →
-  `SELECT * FROM read_parquet('/data/fact_sales/*.parquet') LIMIT 10` → *Save dataset* → chart.
-- **No data** — make sure both Airflow DAGs ran and `data/star_schema/.../*.parquet` exist.
 
-## Stop / clean up
-```bash
-docker compose -f superset/docker-compose.yaml down       # add -v to drop volumes
-```
+- **Provision failed:** `docker logs ecom-superset-provision`. It waits for Superset's health
+  check and needs ClickHouse reachable as `clickhouse:8123` with the `bi` user.
+- **Empty charts:** the store has not been seeded, or `dbt_build_core` has not run yet
+  (`SELECT count() FROM gold.fact_order_line` in ClickHouse).

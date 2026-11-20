@@ -192,8 +192,8 @@ sequenceDiagram
 All components run in Docker Compose, started by profile so they fit in memory
 (raise WSL to 10 GB in `%USERPROFILE%\.wslconfig`). The store database runs in a **SQL Server
 2022 container**: Debezium 3.7 is tested on SQL Server 2017–2022, not 2025, and a container makes
-the whole stack reproducible. The host's SQL Server keeps only the legacy `ecom_airflow` database;
-stop its services while the stack runs to free memory.
+the whole stack reproducible. Stop any SQL Server services installed on Windows while the stack
+runs, to free memory.
 
 | Profile | Contains | RAM (planned caps) |
 |---|---|---:|
@@ -260,7 +260,7 @@ apache-airflow/                 (suggest renaming to ecom-data-platform/)
 ├── mlflow/                     tracking server
 ├── superset/                   image + dashboards as code
 ├── monitoring/                 Prometheus rules, Grafana dashboards
-├── data/                       landing/ (incoming files), lake/, models/, star_schema/ (legacy)
+├── data/                       landing/ (incoming files), lake/ (Parquet export)
 └── .github/workflows/          CI: lint, tests, dbt, schema compatibility, image builds
 ```
 

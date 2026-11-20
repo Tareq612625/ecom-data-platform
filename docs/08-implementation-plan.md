@@ -114,7 +114,7 @@ normal run; Connect stopped for 10 minutes catches up with zero loss.
 - [ ] `dbt_build_finance_wap` with setup/teardown and the audit gate
 - [ ] Airflow standards: pools, default args, Telegram notifier, owners and tags, custom BD banking timetable
 - [ ] Superset: ClickHouse driver; Executive Live dashboard
-- [ ] Parallel run with the old `build_ecom_star_schema`, then retire it
+- [x] Retire the old `build_ecom_star_schema` (removed with the rest of the batch pipeline)
 
 **Done when:** gold refreshes every 15 min with all dbt tests green; finance tables only change via
 WAP; Executive Live shows a new order in ≤ 15 s.
@@ -180,11 +180,11 @@ right alerts and recovers with reconciliation showing zero loss; CI blocks a bre
 
 | Today | Becomes |
 |---|---|
-| `hello_world` | removed in P0 |
-| `create_ecom_schema`, `generate_ecom_orders` (database `ecom_airflow`) | replaced by `seed_ecom_history` on `ecom_oltp` (P3); old database kept until P4 sign-off |
-| `build_ecom_star_schema` + `data/star_schema/` | parallel run in P4, then retired; folder kept as `legacy` |
-| `ecommerce_ml` (separate synthetic data, PyTorch) | replaced by `ml_rto_model` / `ml_demand_forecast` on real order data (P7) |
-| `airflow-bootstrap` compose service | becomes `platform_bootstrap` + `connect-init` |
+| `hello_world` | removed |
+| `create_ecom_schema`, `generate_ecom_orders` (database `ecom_airflow`) | removed; replaced by `seed_ecom_history` on `ecom_oltp` |
+| `build_ecom_star_schema` + `data/star_schema/` | removed; replaced by dbt gold marts in ClickHouse |
+| `ecommerce_ml` (separate synthetic data, PyTorch) | removed; replaced by `ml_rto_model` / `ml_demand_forecast` on real order data |
+| `airflow-bootstrap` compose service | removed; `seed_ecom_history` + `connect-init` set the platform up |
 | Superset DuckDB dashboard | replaced: "E-commerce Analytics" now reads the ClickHouse warehouse (whole history), next to "Live Orders" |
 | CeleryExecutor + Redis | LocalExecutor locally (P0); Celery/Kubernetes only in production |
 
@@ -205,6 +205,6 @@ right alerts and recovers with reconciliation showing zero loss; CI blocks a bre
 |---|---|
 | Marketplace (many sellers) or single shop | marketplace |
 | LLM for review summaries | off; local models only |
-| New store database name | `ecom_oltp` (keep `ecom_airflow` as legacy) |
+| New store database name | `ecom_oltp` (the old `ecom_airflow` is no longer used) |
 | Alert channel | Telegram (Slack optional) |
 | Root folder name | rename to `ecom-data-platform` at P0 |

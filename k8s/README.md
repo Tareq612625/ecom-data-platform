@@ -52,7 +52,7 @@ python tools/make_env.py --update
 docker compose --profile core --profile stream --profile apps --profile ml \
   build oltp-init connect integrity-monitor ml-image mlflow superset
 docker tag ecom-superset:latest ecom-superset:1.0
-docker build -t ecom-airflow-base:3.2.2 --build-arg INSTALL_LEGACY_ML=false airflow
+docker build -t ecom-airflow-base:3.2.2 airflow
 docker build -t ecom-airflow:1.0 -f k8s/airflow.Dockerfile .
 ```
 
@@ -163,5 +163,3 @@ The files are sized for one machine. On a real cluster:
   it); more replicas of the scheduler, API server and workers; an ingress.
 - **Secrets:** from a secret manager (for example External Secrets), not from `.env`.
 - **Shared files:** a ReadWriteMany storage class for `02-data-volume.yaml`, or S3 for `LAKE_ROOT`.
-
-Not included: the legacy batch DAGs. They need the SQL Server on Windows and local parquet files.

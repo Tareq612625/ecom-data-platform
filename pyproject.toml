@@ -6,13 +6,6 @@ line-length = 120
 extend-exclude = [
     "airflow/logs",
     "data",
-    # legacy batch pipeline, kept until plan phase P4 retires it
-    "airflow/dags/services",
-    "airflow/dags/hello_world.py",
-    "airflow/dags/create_ecom_schema.py",
-    "airflow/dags/generate_ecom_orders.py",
-    "airflow/dags/build_ecom_star_schema.py",
-    "airflow/dags/ecommerce_ml.py",
 ]
 
 [tool.ruff.lint]

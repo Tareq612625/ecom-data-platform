@@ -18,7 +18,7 @@ k8s/          Kubernetes: plain YAML + Helm values (Strimzi for Kafka, Airflow, 
 tests/        cross-component checks (state machine, DQ rules, SQL contracts, k8s files)
 docs/         architecture, data model, streaming, Airflow, data quality, plan
 tools/        make_env.py (creates .env with random secrets)
-data/         shared files: legacy parquet, landing/ (settlement and remittance files)
+data/         shared files: landing/ (settlement and remittance files), lake/ (Parquet export)
 ```
 
 ## Run it

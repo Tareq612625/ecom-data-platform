@@ -9,7 +9,6 @@
 Every run REBUILDS (deletes the existing dashboard/charts/datasets by name first),
 so editing this file and re-running `superset-provision` re-applies the design.
 A chart that fails its fancy viz falls back to a table so the dashboard still builds.
-It also removes the old DuckDB dashboard, which showed a fixed parquet snapshot.
 """
 
 import json
@@ -49,14 +48,6 @@ CHART_NAMES = [
     "Total Orders", "Total GMV (BDT)", "Average Order Value (BDT)", "Daily GMV",
     "GMV by Category", "Orders by Status", "Payment Methods", "Delivery Status", "Top 10 Customers",
 ]
-
-# what earlier versions built on DuckDB over a fixed parquet snapshot; removed on every run
-LEGACY_DATABASE = "DuckDB"
-LEGACY_DATASETS = [
-    "v_kpi_totals", "v_monthly_revenue", "v_revenue_by_category",
-    "v_orders_by_status", "v_payment_split", "v_delivery_status", "v_top_customers",
-]
-LEGACY_CHARTS = ["Total Revenue", "Monthly Revenue", "Revenue by Category"]
 
 
 # --------------------------------------------------------------------------- #
@@ -406,9 +397,8 @@ def main():
     login()
     print("removing the previous dashboards, charts and datasets ...")
     delete_by_name("dashboard", "slug", [DASH_SLUG, LIVE_SLUG])
-    delete_by_name("chart", "slice_name", CHART_NAMES + LIVE_CHARTS + LEGACY_CHARTS)
-    delete_by_name("dataset", "table_name", DATASETS + LIVE_DATASETS + LEGACY_DATASETS)
-    delete_by_name("database", "database_name", [LEGACY_DATABASE])
+    delete_by_name("chart", "slice_name", CHART_NAMES + LIVE_CHARTS)
+    delete_by_name("dataset", "table_name", DATASETS + LIVE_DATASETS)
     db_id = ensure_clickhouse()
     for name, build_dashboard in (("E-commerce Analytics", build_history), ("Live Orders", build_live)):
         try:

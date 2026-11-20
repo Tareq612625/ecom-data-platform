@@ -2,8 +2,8 @@
 ### Export gold to the parquet lake (daily, after finance publishes)
 
 Writes `data/lake/gold/<table>/dt=<YYYY-MM-DD>/part-0.parquet` through `ObjectStoragePath`, so
-the same code writes to S3 or MinIO by changing `LAKE_ROOT`. The DuckDB dashboard and ML
-training read these snapshots; each day's folder is overwritten on re-run (idempotent).
+the same code writes to S3 or MinIO by changing `LAKE_ROOT`. The snapshots are for tools outside
+the platform (DuckDB, Spark, notebooks); each day's folder is overwritten on re-run (idempotent).
 """
 
 from __future__ import annotations

@@ -34,8 +34,6 @@ x-airflow-common:
     _PIP_ADDITIONAL_REQUIREMENTS: ""
 
     # --- connections (secrets interpolated from the root .env) ---
-    # legacy pipeline: SQL Server on the Windows host, database ecom_airflow
-    AIRFLOW_CONN_MSSQL_LOCAL: '{"conn_type": "mssql", "host": "host.docker.internal", "port": 1433, "login": "sa", "password": "${LEGACY_MSSQL_PASSWORD:-admin123}", "schema": "ecom_airflow"}'
     # store database (container): read-only login, and the reverse-ETL login that can only write `ops`
     AIRFLOW_CONN_OLTP_READ: '{"conn_type": "mssql", "host": "sqlserver", "port": 1433, "login": "etl_read", "password": "${OLTP_ETL_READ_PASSWORD}", "schema": "ecom_oltp"}'
     AIRFLOW_CONN_OLTP_REVERSE_ETL: '{"conn_type": "mssql", "host": "sqlserver", "port": 1433, "login": "reverse_etl", "password": "${OLTP_REVERSE_ETL_PASSWORD}", "schema": "ecom_oltp"}'
@@ -205,29 +203,6 @@ services:
       _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:-admin}
       _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}
     user: "0:0"
-
-  # Legacy one-shot (old batch pipeline): makes sure data/star_schema exists for the DuckDB
-  # dashboard. Exits at once if the parquet is already there. Logic: scripts/bootstrap_pipeline.py
-  airflow-bootstrap:
-    <<: *airflow-common
-    command: python /opt/airflow/scripts/bootstrap_pipeline.py
-    volumes:
-      - ./scripts:/opt/airflow/scripts:ro
-      - ../data:/opt/airflow/data:ro
-    environment:
-      <<: *airflow-common-env
-      AIRFLOW_API_URL: "http://airflow-apiserver:8080"
-      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
-      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}
-    restart: "no"
-    depends_on:
-      <<: *airflow-common-depends-on
-      airflow-apiserver:
-        condition: service_healthy
-      airflow-scheduler:
-        condition: service_healthy
-      airflow-dag-processor:
-        condition: service_healthy
 
 networks:
   default:

@@ -103,5 +103,5 @@ flowchart LR
 | Forecast | daily | forecast vs actual, WAPE by category, next 30 days by division |
 | Customers & Reviews | daily | RFM segments, churn risk, sentiment trend, top complaint aspects |
 
-Live dashboards query ClickHouse; history-heavy ones may read the parquet lake through DuckDB.
+All dashboards query ClickHouse; the daily Parquet lake (`lake_export_daily`) is for tools outside the platform.
 Seller-facing views use Superset row-level security (each seller sees only their rows).

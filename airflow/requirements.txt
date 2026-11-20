@@ -12,9 +12,6 @@ pyyaml
 # dbt orchestration (renders each dbt model and test as an Airflow task)
 astronomer-cosmos==1.15.1
 
-# machine learning (legacy DAG only; new models train in the ecom-ml image)
-scikit-learn
-
 # providers
 apache-airflow-providers-microsoft-mssql   # SQL Server (pulls pymssql)
 apache-airflow-providers-apache-kafka      # produce control messages, Kafka event triggers

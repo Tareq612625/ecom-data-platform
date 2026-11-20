@@ -16,7 +16,7 @@
 # Start order (depends_on + healthchecks):
 #   sqlserver ─► oltp-init ─► simulator (waits until Airflow seeds the store)
 #   kafka ─► kafka-init, schema-registry ─► connect ─► connect-init (sinks; needs clickhouse)
-#   postgres ─► airflow-init ─► airflow services ─► airflow-bootstrap (legacy) ─► superset-provision
+#   postgres ─► airflow-init ─► airflow services; superset ─► superset-provision (needs clickhouse)
 # Then trigger the Airflow DAG `seed_ecom_history` once and approve it.
 name: ecom-platform
 
